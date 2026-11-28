@@ -22,13 +22,15 @@ def load_system_prompt() -> str:
     return path.read_text(encoding="utf-8").strip()
 
 
-def build_user_prompt(question: str, retrieval: Retrieval, catalog: Catalog) -> str:
+def build_user_prompt(question: str, retrieval: Retrieval, catalog: Catalog,
+                      tables: list[str] | None = None,
+                      include_rules: bool = True) -> str:
     parts: list[str] = [f"【数据库】{catalog.database}"]
 
-    names = retrieval.names() or list(catalog.tables)
+    names = tables if tables is not None else (retrieval.names() or list(catalog.tables))
     parts.append("【可用表】\n" + catalog.ddl(names))
 
-    if catalog.rules:
+    if include_rules and catalog.rules:
         parts.append("【全局口径规则（优先级最高，必须遵守）】\n"
                      + "\n".join(f"- {rule}" for rule in catalog.rules))
 

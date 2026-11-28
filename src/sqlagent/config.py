@@ -42,6 +42,9 @@ class Config:
     api_key: str
     mock: bool
     clarify: bool = True
+    use_retrieval: bool = True      # 关掉后 prompt 里放全量 schema（消融用）
+    use_rules: bool = True          # 关掉后不注入全局口径规则（消融用）
+    trace: bool = True
     max_rounds: int = 2
     max_rows: int = 100
     max_tokens: int = 4096

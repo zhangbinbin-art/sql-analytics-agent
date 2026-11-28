@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--raw", action="store_true", help="打印模型原始输出（排查格式问题用）")
     parser.add_argument("--check", action="store_true", help="模型连通性自检（填完 Key 先跑这个）")
     parser.add_argument("--no-clarify", action="store_true", help="跳过歧义澄清，直接按默认口径生成")
+    parser.add_argument("--no-trace", action="store_true", help="不写 trace 文件")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
     args = parser.parse_args(argv)
 
@@ -123,6 +124,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_clarify:
         from dataclasses import replace
         cfg = replace(cfg, clarify=False)
+    if args.no_trace:
+        from dataclasses import replace
+        cfg = replace(cfg, trace=False)
 
     if args.serve:
         from .web import serve
@@ -206,7 +210,10 @@ def main(argv: list[str] | None = None) -> int:
               + ("（已截断）" if answer.result.truncated else ""))
         _print_table(answer.result.columns, answer.result.rows)
 
-    print(f"\n结论   {answer.summary}\n")
+    print(f"\n结论   {answer.summary}")
+    if answer.trace_id:
+        print(f"Trace  traces\\{answer.trace_id}.jsonl")
+    print()
     return 0
 
 

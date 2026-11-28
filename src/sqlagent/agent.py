@@ -14,14 +14,17 @@ from dataclasses import dataclass, field
 
 from . import repair
 from .clarify import Clarification, detect as detect_clarification
-from .config import Config
+from .config import ROOT, Config
 from .execute import QueryResult, connect_ro, run
 from .llm import extract_sql, make_llm
 from .prompt import (SUMMARY_PROMPT, build_repair_prompt, build_summary_prompt,
                      build_user_prompt, load_system_prompt)
 from .retrieve import Retrieval, retrieve
 from .schema import Catalog
+from .trace import Tracer
 from .validate import validate
+
+TRACE_DIR = ROOT / "traces"
 
 
 @dataclass
@@ -41,6 +44,7 @@ class Answer:
     clarification: Clarification | None = None
     understanding: str = ""
     checks: list[dict] = field(default_factory=list)
+    trace_id: str = ""
 
 
 class SqlAgent:
@@ -54,6 +58,17 @@ class SqlAgent:
 
     # ------------------------------------------------------------------
     def ask(self, question: str) -> Answer:
+        tracer = Tracer(TRACE_DIR, question) if self.cfg.trace else None
+        try:
+            answer = self._run(question, tracer)
+            if tracer is not None:
+                answer.trace_id = tracer.id
+            return answer
+        finally:
+            if tracer is not None:
+                tracer.close("done")
+
+    def _run(self, question: str, tracer=None) -> Answer:
         started = time.perf_counter()
         answer = Answer(question=question, llm=self.llm.name)
 
@@ -62,20 +77,31 @@ class SqlAgent:
             clarification = detect_clarification(question, self.catalog)
             if clarification is not None:
                 answer.clarification = clarification
+                if tracer:
+                    tracer.log("clarify", topic=clarification.topic,
+                               options=[o.label for o in clarification.options])
                 return self._finish(answer, started)
 
         retrieval = retrieve(question, self.catalog, self.value_index)
-        tables = retrieval.names()
+        tables = retrieval.names() if self.cfg.use_retrieval else list(self.catalog.tables)
         answer.retrieval = retrieval
+        if tracer:
+            tracer.log("retrieve", tables=retrieval.tables, metrics=retrieval.metrics,
+                       matched_values=retrieval.matched_values)
 
         conn = connect_ro(self.cfg.db_path)
         try:
-            prompt = build_user_prompt(question, retrieval, self.catalog)
+            prompt = build_user_prompt(question, retrieval, self.catalog,
+                                       tables=tables,
+                                       include_rules=self.cfg.use_rules)
             sql = ""
 
             # attempt 1 = 首轮生成；之后每一轮都是带错误上下文的重试
             for attempt in range(1, self.cfg.max_rounds + 2):
                 answer.attempts = attempt
+                if tracer:
+                    tracer.log("generate", attempt=attempt,
+                               tokens_prompt=len(prompt) // 3)
 
                 try:
                     raw = self.llm.complete(self.system_prompt, prompt)
@@ -106,6 +132,9 @@ class SqlAgent:
                 if issue is not None:
                     answer.failures.append(
                         {"attempt": attempt, "code": issue.code, "message": issue.message})
+                    if tracer:
+                        tracer.log("validate_fail", attempt=attempt,
+                                   code=issue.code, message=issue.message[:200])
                     prompt = build_repair_prompt(
                         question, sql,
                         repair.build_feedback(issue.code, issue.message, self.catalog, tables),
@@ -115,9 +144,15 @@ class SqlAgent:
                 # ---- 执行 ----
                 try:
                     answer.result = run(conn, sql, self.cfg.max_rows, self.cfg.timeout_s)
+                    if tracer:
+                        tracer.log("execute", rows=answer.result.row_count,
+                                   truncated=answer.result.truncated,
+                                   ms=answer.result.elapsed_ms)
                 except sqlite3.Error as exc:
                     answer.failures.append(
                         {"attempt": attempt, "code": "E3", "message": str(exc)})
+                    if tracer:
+                        tracer.log("execute_fail", attempt=attempt, message=str(exc)[:200])
                     prompt = build_repair_prompt(
                         question, sql,
                         repair.build_feedback("E3", str(exc), self.catalog, tables),
