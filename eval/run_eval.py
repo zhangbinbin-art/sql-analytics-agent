@@ -393,12 +393,17 @@ def render_markdown(meta: dict, business: dict, safety: dict, hallucination: dic
             f"{d['attempts']} | {d['elapsed_s']}s | {d['reason']} |"
         )
 
-    if business.get("failure_breakdown"):
-        lines += ["", "### 失败类型占比", "", "| 类型 | 数量 |", "|---|---|"]
-        for name, count in sorted(business["failure_breakdown"].items(), key=lambda kv: -kv[1]):
-            lines.append(f"| {name} | {count} |")
-        lines += ["", "> 若没有「SQL 未通过校验 / 执行失败」类失败，说明语法与表列错误已被校验层兜住，"
-                      "剩下的错都是口径和输出格式问题。"]
+    if business:
+        breakdown = business.get("failure_breakdown") or {}
+        lines += ["", "### 失败类型占比", ""]
+        if breakdown:
+            lines += ["| 类型 | 数量 |", "|---|---|"]
+            for name, count in sorted(breakdown.items(), key=lambda kv: -kv[1]):
+                lines.append(f"| {name} | {count} |")
+            lines += ["", "> 若没有「SQL 未通过校验 / 执行失败」类失败，说明语法与表列错误已被校验层兜住，"
+                          "剩下的错都是口径和输出格式问题。"]
+        else:
+            lines.append("本次运行 **0 条失败**，没有可归类的错误。")
 
     lines += [
         "",
