@@ -105,6 +105,40 @@ def _check(cfg) -> int:
     return 0
 
 
+def _chat(agent) -> int:
+    print("\n多轮模式：输入问题回车，exit 退出。可以直接追问「那去年呢」「只看美国站」。\n")
+    history: list[dict] = []
+    while True:
+        try:
+            question = input("问> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not question:
+            continue
+        if question.lower() in ("exit", "quit", "q"):
+            break
+        answer = agent.ask(question, history)
+        if answer.clarification:
+            print(f"  ? {answer.clarification.question}")
+            for index, option in enumerate(answer.clarification.options, 1):
+                print(f"    {index}. {option.label}")
+            continue
+        if answer.error:
+            print(f"  ✗ {answer.error}\n")
+            continue
+        if answer.unsupported:
+            print(f"  ! {answer.summary}\n")
+            continue
+        history.append({"question": question, "sql": answer.sql})
+        print(f"  SQL: {(answer.sql or '').replace(chr(10), ' ')[:160]}")
+        if answer.result:
+            print(f"  结果: {answer.result.row_count} 行")
+        print(f"  结论: {answer.summary}")
+        print(f"  用时 {answer.elapsed_ms:.0f}ms · {answer.usage.get('total_tokens', 0)} tokens\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sqlagent", description="Text-to-SQL 数据分析 Agent")
     parser.add_argument("question", nargs="*", help="要分析的问题")
@@ -117,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="模型连通性自检（填完 Key 先跑这个）")
     parser.add_argument("--no-clarify", action="store_true", help="跳过歧义澄清，直接按默认口径生成")
     parser.add_argument("--no-trace", action="store_true", help="不写 trace 文件")
+    parser.add_argument("--chat", action="store_true", help="多轮模式：记住上一轮，支持「那去年呢」这类追问")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
     args = parser.parse_args(argv)
 
@@ -136,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         return _check(cfg)
 
     question = " ".join(args.question).strip()
-    if not question:
+    if not question and not args.chat:
         parser.print_help()
         return 1
 
@@ -148,6 +183,10 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
 
     agent = SqlAgent(cfg, catalog, value_index)
+
+    if args.chat:
+        return _chat(agent)
+
     answer = agent.ask(question)
 
     if args.json:
@@ -211,6 +250,10 @@ def main(argv: list[str] | None = None) -> int:
         _print_table(answer.result.columns, answer.result.rows)
 
     print(f"\n结论   {answer.summary}")
+    usage = answer.usage or {}
+    if usage.get("total_tokens"):
+        print(f"用量   {usage['total_tokens']} tokens（输入 {usage.get('prompt_tokens', 0)} / "
+              f"输出 {usage.get('completion_tokens', 0)}），约 ¥{usage.get('cost_cny', 0):.4f}")
     if answer.trace_id:
         print(f"Trace  traces\\{answer.trace_id}.jsonl")
     print()

@@ -49,6 +49,9 @@ class Config:
     max_rows: int = 100
     max_tokens: int = 4096
     timeout_s: float = 8.0
+    # 计价单位：元 / 百万 token。默认值是占位，请按你账户的实际单价改。
+    price_in_per_m: float = 2.0
+    price_out_per_m: float = 8.0
 
     @property
     def has_llm(self) -> bool:
@@ -76,4 +79,6 @@ def load_config(mock: bool | None = None, db_path: str | None = None) -> Config:
         max_rounds=max(0, int(os.environ.get("SQLAGENT_MAX_ROUNDS", "2"))),
         # 推理模型会先消耗大量 token 在 reasoning_content 上，512/1024 很容易被吃光导致 content 为空
         max_tokens=max(256, int(os.environ.get("SQLAGENT_MAX_TOKENS", "4096"))),
+        price_in_per_m=float(os.environ.get("SQLAGENT_PRICE_IN", "2.0")),
+        price_out_per_m=float(os.environ.get("SQLAGENT_PRICE_OUT", "8.0")),
     )

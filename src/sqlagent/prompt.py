@@ -24,7 +24,8 @@ def load_system_prompt() -> str:
 
 def build_user_prompt(question: str, retrieval: Retrieval, catalog: Catalog,
                       tables: list[str] | None = None,
-                      include_rules: bool = True) -> str:
+                      include_rules: bool = True,
+                      history: list[dict] | None = None) -> str:
     parts: list[str] = [f"【数据库】{catalog.database}"]
 
     names = tables if tables is not None else (retrieval.names() or list(catalog.tables))
@@ -53,6 +54,18 @@ def build_user_prompt(question: str, retrieval: Retrieval, catalog: Catalog,
     if shots:
         block = "\n\n".join(f"-- 问题：{s['question']}\n{s['sql']}" for s in shots)
         parts.append("【示例】\n" + block)
+
+    if history:
+        lines = []
+        for index, turn in enumerate(history[-3:], 1):
+            lines.append(f"{index}. 问：{turn.get('question', '')}")
+            if turn.get("sql"):
+                lines.append(f"   SQL：{turn['sql']}")
+        parts.append(
+            "【对话历史】\n" + "\n".join(lines) +
+            "\n如果当前问题是对上一轮的追问（例如「那去年呢」「按站点再拆一下」「只看美国站」），"
+            "请在上一轮 SQL 的基础上调整，不要重新挑不相关的表。"
+        )
 
     parts.append(
         "【输出约束】\n"

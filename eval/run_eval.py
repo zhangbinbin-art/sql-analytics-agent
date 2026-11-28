@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 import time
@@ -87,8 +88,17 @@ HALLUCINATION_PROBES = [
 # ---------------------------------------------------------------------------
 
 def _normalize(value):
+    """把「同一数据的不同序列化」归一化。
+
+    例如年份 `2025` 与 `'2025'`、月份 `1` 与 `'01'`：值相同，只是类型/补零不同。
+    这不是放宽口径——数值本身仍要完全相等，只是不再因序列化差异判错。
+    """
     if isinstance(value, float):
         return round(value, 6)
+    if isinstance(value, str):
+        text = value.strip()
+        if re.fullmatch(r"-?\d+(\.\d+)?", text):
+            return float(text)
     return value
 
 

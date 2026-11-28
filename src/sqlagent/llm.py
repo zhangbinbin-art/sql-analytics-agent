@@ -45,10 +45,16 @@ class OpenAICompatLLM:
         self.model = model
         self.timeout = timeout
         self.max_tokens = max_tokens
+        self._usage: dict = {"prompt_tokens": 0, "completion_tokens": 0}
 
     @property
     def name(self) -> str:
         return self.model
+
+    @property
+    def last_usage(self) -> dict:
+        """最近一次调用的 token 用量，供成本统计累加。"""
+        return dict(self._usage)
 
     # ------------------------------------------------------------------
     def list_models(self) -> list[str]:
@@ -102,10 +108,53 @@ class OpenAICompatLLM:
                 time.sleep(1.5 * (attempt + 1))
         raise RuntimeError(f"模型接口调用失败：{last_error}")
 
+    def complete_stream(self, system: str, user: str, temperature: float = 0.0):
+        """流式生成，逐块 yield 文本增量。前端据此做「边生成边显示」。"""
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": temperature,
+            "max_tokens": self.max_tokens,
+            "stream": True,
+        }
+        request = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            for raw in response:
+                line = raw.decode("utf-8", "ignore").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                choices = chunk.get("choices") or [{}]
+                delta = (choices[0].get("delta") or {}).get("content")
+                if delta:
+                    yield delta
+
     def complete(self, system: str, user: str, temperature: float = 0.0) -> str:
         budget = self.max_tokens
         for attempt in range(2):
             body = self._post(system, user, temperature, budget)
+            usage = body.get("usage") or {}
+            self._usage = {
+                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                "completion_tokens": int(usage.get("completion_tokens") or 0),
+            }
             choice = (body.get("choices") or [{}])[0]
             message = choice.get("message") or {}
             content = (message.get("content") or "").strip()
@@ -159,6 +208,10 @@ class MockLLM:
     @property
     def name(self) -> str:
         return "mock"
+
+    @property
+    def last_usage(self) -> dict:
+        return {"prompt_tokens": 0, "completion_tokens": 0}
 
     def complete(self, system: str, user: str, temperature: float = 0.0) -> str:
         marker = "【问题】"

@@ -30,6 +30,18 @@ _YEAR_WORDS = ("今年", "去年", "前年", "本年", "上年")
 _PROMO_WORDS = ("黑五", "双11", "双十一", "618", "prime day", "网一")
 _VAGUE_SEGMENTS = ("高价值", "优质", "活跃", "核心客户", "大客户", "头部")
 
+# 规则 3 用的「整句只剩一个指标名」判定
+_NOISE = re.compile(
+    r"(20\d{2}|本月|这个月|当月|上个月|上月|今年|去年|今天|昨天|"
+    r"年|月|日|是多少|有多少|多少|分别|的|和|与|，|,|？|\?|（|）|\(|\)|\s)")
+_BARE_METRICS = ("销售额", "gmv", "订单数", "客单价", "销量", "成交额", "流水")
+
+
+def _is_bare_metric(question: str) -> bool:
+    """例如「上个月的销售额是多少」——去掉时间和疑问词后，整句只剩指标名。"""
+    core = _NOISE.sub("", question).lower()
+    return core in _BARE_METRICS
+
 DATA_START = "2025-01-01"
 DATA_END = "2026-11-27"
 
@@ -129,13 +141,10 @@ def detect(question: str, catalog: Catalog) -> Clarification | None:
             ],
         )
 
-    # ---- 规则 3：维度缺失（问「多少销售额」却没说拆不拆）----
-    metric_words = ("销售额", "gmv", "成交额", "订单数", "单量", "客单价", "销量",
-                    "退款率", "转化率", "复购率", "人均消费")
-    is_filter_question = re.search(r"(大于|小于|超过|不低于|至少|介于|以上|以下)", q) is not None
-    if (not is_filter_question
-            and _has_any(lowered, metric_words)
-            and not _has_any(q, _DIMENSION_WORDS)):
+    # ---- 规则 3：整句只剩一个指标，完全没给维度（如「上个月的销售额是多少」）----
+    # 这条最容易误伤：一旦放宽成「没有维度词就问」，40 条题里 5 条被无谓打断。
+    # 所以只在「去掉时间/疑问词后整句只剩指标名」时才追问，把范围压到最小。
+    if _is_bare_metric(q):
         return Clarification(
             topic="dimension",
             question="这个问题没指定拆分维度，你要看哪一种？",

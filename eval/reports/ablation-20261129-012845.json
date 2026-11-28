@@ -1,0 +1,530 @@
+[
+  {
+    "total": 20,
+    "passed": 20,
+    "ex": 1.0,
+    "first_try": 1.0,
+    "avg_attempts": 1,
+    "p50": 2.33,
+    "details": [
+      {
+        "id": "B01",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.8145574000081979
+      },
+      {
+        "id": "B02",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 5.515528199990513
+      },
+      {
+        "id": "B03",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.242210600001272
+      },
+      {
+        "id": "B04",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 7.035439300001599
+      },
+      {
+        "id": "B05",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.898759500007145
+      },
+      {
+        "id": "B06",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 7.767040699982317
+      },
+      {
+        "id": "B07",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.831712700019125
+      },
+      {
+        "id": "B08",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.5010365000052843
+      },
+      {
+        "id": "B09",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 6.80883160000667
+      },
+      {
+        "id": "B10",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 4.739961999992374
+      },
+      {
+        "id": "B11",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.9024242000014056
+      },
+      {
+        "id": "B12",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.418034500005888
+      },
+      {
+        "id": "B13",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.3062789000105113
+      },
+      {
+        "id": "B14",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.2092102999740746
+      },
+      {
+        "id": "B15",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 3.3595481000083964
+      },
+      {
+        "id": "B16",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.4861542000144254
+      },
+      {
+        "id": "B17",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 5.014574599976186
+      },
+      {
+        "id": "B18",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.7587141999974847
+      },
+      {
+        "id": "B19",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.3096274000126868
+      },
+      {
+        "id": "B20",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.507349499996053
+      }
+    ],
+    "name": "完整版",
+    "note": "全部模块开启"
+  },
+  {
+    "total": 20,
+    "passed": 20,
+    "ex": 1.0,
+    "first_try": 1.0,
+    "avg_attempts": 1,
+    "p50": 2.66,
+    "details": [
+      {
+        "id": "B01",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.7876690000121016
+      },
+      {
+        "id": "B02",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 3.7009051000059117
+      },
+      {
+        "id": "B03",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.845572899997933
+      },
+      {
+        "id": "B04",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 5.092579000018304
+      },
+      {
+        "id": "B05",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.9736416000232566
+      },
+      {
+        "id": "B06",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 4.941707699996186
+      },
+      {
+        "id": "B07",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.0672514000034425
+      },
+      {
+        "id": "B08",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.0754375999968033
+      },
+      {
+        "id": "B09",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 7.412888099992415
+      },
+      {
+        "id": "B10",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.6365889000007883
+      },
+      {
+        "id": "B11",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.3688391000032425
+      },
+      {
+        "id": "B12",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.7541873000154737
+      },
+      {
+        "id": "B13",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 0.9739062000007834
+      },
+      {
+        "id": "B14",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.6737693999893963
+      },
+      {
+        "id": "B15",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 3.557601499982411
+      },
+      {
+        "id": "B16",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.244241799984593
+      },
+      {
+        "id": "B17",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.253305900027044
+      },
+      {
+        "id": "B18",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.3078985000029206
+      },
+      {
+        "id": "B19",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.7408415999962017
+      },
+      {
+        "id": "B20",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 3.5793772999895737
+      }
+    ],
+    "name": "去掉检索",
+    "note": "prompt 里放全量 12 张表"
+  },
+  {
+    "total": 20,
+    "passed": 20,
+    "ex": 1.0,
+    "first_try": 1.0,
+    "avg_attempts": 1,
+    "p50": 2.4,
+    "details": [
+      {
+        "id": "B01",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.6281193000031635
+      },
+      {
+        "id": "B02",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.6422371999942698
+      },
+      {
+        "id": "B03",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 4.452459499996621
+      },
+      {
+        "id": "B04",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 6.651009399996838
+      },
+      {
+        "id": "B05",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.402671600022586
+      },
+      {
+        "id": "B06",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 7.804865599988261
+      },
+      {
+        "id": "B07",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.018012499989709
+      },
+      {
+        "id": "B08",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.3597263999981806
+      },
+      {
+        "id": "B09",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 3.1802201000100467
+      },
+      {
+        "id": "B10",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 6.1324789999926
+      },
+      {
+        "id": "B11",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.915244099975098
+      },
+      {
+        "id": "B12",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.271916300000157
+      },
+      {
+        "id": "B13",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.2848914999922272
+      },
+      {
+        "id": "B14",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.625220200017793
+      },
+      {
+        "id": "B15",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 3.862652900017565
+      },
+      {
+        "id": "B16",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.3911332999996375
+      },
+      {
+        "id": "B17",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.6676406000042334
+      },
+      {
+        "id": "B18",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.726851200015517
+      },
+      {
+        "id": "B19",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.2698620000155643
+      },
+      {
+        "id": "B20",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.6824558999796864
+      }
+    ],
+    "name": "去掉自修复",
+    "note": "max_rounds=0，一次生成定生死"
+  },
+  {
+    "total": 20,
+    "passed": 18,
+    "ex": 0.9,
+    "first_try": 0.9,
+    "avg_attempts": 1,
+    "p50": 2.23,
+    "details": [
+      {
+        "id": "B01",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.9118583000090439
+      },
+      {
+        "id": "B02",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.81912359999842
+      },
+      {
+        "id": "B03",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.163375200005248
+      },
+      {
+        "id": "B04",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 3.8795205999922473
+      },
+      {
+        "id": "B05",
+        "correct": false,
+        "attempts": 1,
+        "elapsed": 1.501693800004432
+      },
+      {
+        "id": "B06",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 10.552350000012666
+      },
+      {
+        "id": "B07",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.7899638999952003
+      },
+      {
+        "id": "B08",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.4473731000034604
+      },
+      {
+        "id": "B09",
+        "correct": false,
+        "attempts": 1,
+        "elapsed": 8.230800000019372
+      },
+      {
+        "id": "B10",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 4.790311099990504
+      },
+      {
+        "id": "B11",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.9631135999807157
+      },
+      {
+        "id": "B12",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.8227218000101857
+      },
+      {
+        "id": "B13",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.0957470999856014
+      },
+      {
+        "id": "B14",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.0776961999945343
+      },
+      {
+        "id": "B15",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.289944200019818
+      },
+      {
+        "id": "B16",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.316787199990358
+      },
+      {
+        "id": "B17",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.312744800001383
+      },
+      {
+        "id": "B18",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 1.9886653999856208
+      },
+      {
+        "id": "B19",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.370235499984119
+      },
+      {
+        "id": "B20",
+        "correct": true,
+        "attempts": 1,
+        "elapsed": 2.369144600001164
+      }
+    ],
+    "name": "去掉口径规则",
+    "note": "不注入取消单/客单价口径"
+  }
+]

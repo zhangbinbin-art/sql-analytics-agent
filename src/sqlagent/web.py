@@ -49,6 +49,7 @@ def _payload(answer: Answer) -> dict:
         "elapsed_ms": answer.elapsed_ms,
         "understanding": answer.understanding,
         "checks": answer.checks,
+        "usage": answer.usage,
         "attempts": answer.attempts,
         "failures": answer.failures,
         "unsupported": answer.unsupported,
@@ -100,14 +101,50 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, b"not found", "text/plain; charset=utf-8")
 
+    def _stream(self) -> None:
+        """SSE：先生成阶段事件，再逐字推送 SQL，最后推完整结果。"""
+        if self.agent is None:
+            self._json(404, {"ok": False, "error": "not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            question = (body.get("question") or "").strip()
+            history = body.get("history") or []
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        if not question:
+            self._json(400, {"ok": False, "error": "问题不能为空"})
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        try:
+            for event in self.agent.stream(question, history):
+                if event.get("type") == "done":
+                    event = {"type": "done", "payload": _payload(event["answer"])}
+                chunk = json.dumps(event, ensure_ascii=False, default=str)
+                self.wfile.write(f"data: {chunk}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass                                        # 用户提前关页面，正常现象
+
     def do_POST(self) -> None:
+        if self.path == "/api/ask_stream":
+            self._stream()
+            return
         if self.path != "/api/ask" or self.agent is None:
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length else b"{}"
-            question = (json.loads(raw).get("question") or "").strip()
+            body = json.loads(raw)
+            question = (body.get("question") or "").strip()
+            history = body.get("history") or []
         except (ValueError, json.JSONDecodeError):
             self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
             return
@@ -115,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": "问题不能为空"})
             return
         try:
-            self._json(200, _payload(self.agent.ask(question)))
+            self._json(200, _payload(self.agent.ask(question, history)))
         except Exception as exc:                       # 兜底，避免整个服务挂掉
             self._json(500, {"ok": False, "error": f"服务端异常：{exc}"})
 

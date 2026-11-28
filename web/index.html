@@ -258,6 +258,7 @@ function render(data){
         <span>查询 ${data.query_ms} ms</span>
         <span>端到端 ${Math.round(data.elapsed_ms)} ms</span>
         <span>模型 ${esc(data.llm)}</span>
+        ${data.usage && data.usage.total_tokens ? `<span>${data.usage.total_tokens} tokens · ¥${Number(data.usage.cost_cny || 0).toFixed(4)}</span>` : ""}
         ${data.attempts > 1 ? `<span style="color:var(--accent)">自动修复 ${data.attempts - 1} 次</span>` : ""}
       </div></div>`;
   }
@@ -296,21 +297,85 @@ function render(data){
   out.innerHTML = html || `<div class="card empty-note">没有结果</div>`;
 }
 
+let HISTORY = [];
+
+function remember(q, data){
+  if (data && data.ok && data.sql) {
+    HISTORY.push({question: q, sql: data.sql});
+    if (HISTORY.length > 8) HISTORY.shift();
+  }
+}
+
+function showLive(){
+  $("out").innerHTML = `
+    <div class="card">
+      <h2><span class="idx">…</span><span id="stage">正在检索相关表…</span></h2>
+      <pre id="live" style="min-height:56px"></pre>
+    </div>`;
+}
+
+function setStage(text){ const el = $("stage"); if (el) el.textContent = text; }
+
+async function askStream(q){
+  const res = await fetch("/api/ask_stream", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({question: q, history: HISTORY.slice(-4)})
+  });
+  if (!res.ok || !res.body) throw new Error("stream unavailable");
+
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "", sqlText = "", got = false;
+
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, {stream: true});
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) >= 0) {
+      const raw = buf.slice(0, idx); buf = buf.slice(idx + 2);
+      if (!raw.startsWith("data:")) continue;
+      const ev = JSON.parse(raw.slice(5).trim());
+      got = true;
+      if (ev.type === "token") {
+        sqlText += ev.text;
+        const el = $("live"); if (el) el.textContent = sqlText;
+      } else if (ev.type === "stage") {
+        if (ev.name === "retrieve") setStage(`已召回 ${(ev.tables || []).length} 张表，正在生成 SQL…`);
+        else if (ev.name === "generate") setStage("正在生成 SQL…");
+        else if (ev.name === "execute") setStage("已执行，正在生成结论…");
+      } else if (ev.type === "done") {
+        remember(q, ev.payload); render(ev.payload); return;
+      } else if (ev.type === "error") {
+        render({ok:false, error: ev.message}); return;
+      }
+    }
+  }
+  if (!got) throw new Error("没有收到事件");
+}
+
+async function askPlain(q){
+  const res = await fetch("/api/ask", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({question: q, history: HISTORY.slice(-4)})
+  });
+  const data = await res.json();
+  remember(q, data); render(data);
+}
+
 async function ask(){
   const q = $("q").value.trim();
   if (!q) return;
   const btn = $("go");
   btn.disabled = true; btn.textContent = "分析中…";
-  $("out").innerHTML = `<div class="card empty-note">正在检索相关表并生成 SQL…</div>`;
+  showLive();
   try {
-    const res = await fetch("/api/ask", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({question: q})
-    });
-    render(await res.json());
+    await askStream(q);
   } catch (e) {
-    render({ok:false, error:"请求失败：" + e.message});
+    try { await askPlain(q); }              // 流式不可用时退回普通请求
+    catch (e2) { render({ok:false, error:"请求失败：" + e2.message}); }
   } finally {
     btn.disabled = false; btn.textContent = "查询";
   }

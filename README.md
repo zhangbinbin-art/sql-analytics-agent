@@ -1,4 +1,4 @@
-# Text-to-SQL 数据分析 Agent
+﻿# Text-to-SQL 数据分析 Agent
 
 用中文问一个业务问题，自动完成 **检索相关表 → 生成 SQL → 校验 → 只读执行 → 给出结论**。
 
@@ -27,7 +27,10 @@ python tools/gen_metadata.py
 # 3. 跑一条
 python run.py --mock "各支付方式的支付成功率是多少？"
 
-# 4. 打开网页
+# 4. 多轮追问
+python run.py --chat
+
+# 5. 打开网页（含流式输出）
 python run.py --serve          # http://127.0.0.1:8000
 ```
 
@@ -74,6 +77,9 @@ python run.py --check
 | 自修复 | `agent.py` / `repair.py` | 校验/执行失败→带错误上下文重试，最多 2 次，只改实现不改意图 |
 | 歧义澄清 | `clarify.py` | 口径/时间/维度/客群不清时先追问，给 2–4 个选项，不猜 |
 | 幻觉抑制 | `agent.py` | 数据缺失时按 `NOT_SUPPORTED` 明确拒绝，不用别的指标替代 |
+| 多轮追问 | `agent.py` / `cli.py --chat` | 记住上一轮 SQL，接得住「那 2025 年呢」「只看美国站」 |
+| 流式输出 | `web.py` / `agent.stream()` | SSE 推送阶段事件 + 逐字生成 SQL，首字 1.3s 内出现 |
+| 成本统计 | `agent.py` / `config.py` | 记录 token 用量并按可配置单价估算费用 |
 | 全链路留痕 | `trace.py` | 每次提问一个 JSONL，记录检索/生成/校验/执行/修复 |
 | 口径自检 | `agent.py` | 用规则核对 SQL 是否排除取消单、是否折算汇率，不是让模型自夸 |
 | 结果解读 | `agent.py` | 有模型时让模型写，没有时用模板兜底 |
@@ -145,19 +151,20 @@ python eval/run_ablation.py          # 消融实验：四组配置对比
 python eval/run_ablation.py --fault  # 故障注入：测自修复恢复率
 ```
 
-当前基线（`deepseek-flash`，详见 [docs/EVALUATION.md](docs/EVALUATION.md)）：
+当前基线（`deepseek-flash`，40 条业务题 + 20 条边界题，详见 [docs/EVALUATION.md](docs/EVALUATION.md)）：
 
 | 指标 | 数值 |
 |---|---|
-| 执行准确率 EX（严格，10 条业务题） | 90%–100%（多次运行波动） |
-| 边界用例通过率（20 条） | 100% |
-| P50 延迟 | 2.5s |
+| 执行准确率 EX（严格，40 条） | 100%（40/40） |
+| 边界用例通过率（20 条） | 100%（20/20） |
+| P50 延迟 | 2.45s |
 | 危险 SQL 拦截率 | 100%（12/12） |
 | 正常 SQL 误杀率 | 0% |
 | 幻觉率 | 0%（4/4 拒答） |
-| 消融：去掉口径规则 | EX 从 100% 掉到 70% |
-| 消融：去掉检索 | EX 从 100% 掉到 90% |
-| 故障注入下自修复恢复率 | 70%（7/10），平均 1.8 轮 |
+| 首字延迟（流式） | 1.3s |
+
+> 100% 是在经过多轮修订的自建题集上取得的，存在选择偏差，详见 EVALUATION 的「可信度说明」。
+> 公开数据集 BIRD 的适配器已就绪（`eval/bird_adapter.py`），但**未下载数据、未跑分**。
 
 口径已固化在 `metadata.json` 的 `rules` 里：所有订单类指标默认排除取消单，
 退款单独统计不冲抵 GMV，客单价按单、人均消费按人。
@@ -165,9 +172,8 @@ python eval/run_ablation.py --fault  # 故障注入：测自修复恢复率
 ## 已知限制
 
 - `MockLLM` 只认评估集里的问题，其他问题会提示可用问题列表
-- 系统提示词要求五段式输出，但当前流程只取 SQL，摘要单独一次调用
-- `fact_refund.item_id` 全为空，退款无法归因到具体商品
-- **推理模型**（如 `deepseek-flash`）会先产出 `reasoning_content`，把 `max_tokens` 全用掉时
-  正文为空且 `finish_reason=length`。默认给了 4096，仍不够可通过 `SQLAGENT_MAX_TOKENS` 调大，
-  被截断时也会自动翻倍重试一次
-- 一次请求通常 2–10 秒，推理模型偏慢；演示时注意别连续触发
+- 一次性请求约 2–5 秒（推理模型）；流式输出可把首字等待压到 1.3 秒
+- `fact_refund.item_id` 全为空，退款无法归因到具体商品——B31 因此从「类目退款率」改成「类目销量」
+- **推理模型**（如 `deepseek-flash`）先产出 `reasoning_content`，`max_tokens` 不够时正文为空且
+  `finish_reason=length`。默认 4096，不够可用 `SQLAGENT_MAX_TOKENS` 调大，被截断时也会自动翻倍重试
+- 自建题集存在选择偏差，绝对分数不宜直接和公开榜单比较

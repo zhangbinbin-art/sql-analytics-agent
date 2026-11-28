@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+import queue
 import re
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -45,6 +47,7 @@ class Answer:
     understanding: str = ""
     checks: list[dict] = field(default_factory=list)
     trace_id: str = ""
+    usage: dict = field(default_factory=dict)
 
 
 class SqlAgent:
@@ -57,10 +60,10 @@ class SqlAgent:
         self.system_prompt = load_system_prompt()
 
     # ------------------------------------------------------------------
-    def ask(self, question: str) -> Answer:
+    def ask(self, question: str, history: list[dict] | None = None) -> Answer:
         tracer = Tracer(TRACE_DIR, question) if self.cfg.trace else None
         try:
-            answer = self._run(question, tracer)
+            answer = self._run(question, tracer, history)
             if tracer is not None:
                 answer.trace_id = tracer.id
             return answer
@@ -68,7 +71,34 @@ class SqlAgent:
             if tracer is not None:
                 tracer.close("done")
 
-    def _run(self, question: str, tracer=None) -> Answer:
+    def stream(self, question: str, history: list[dict] | None = None):
+        """事件流：stage / token / done。给 SSE 用。
+
+        Agent 内部是同步的，放进工作线程跑，主线程只负责把事件吐出来。
+        """
+        events: queue.Queue = queue.Queue()
+
+        def emit(kind: str, **payload) -> None:
+            events.put({"type": kind, **payload})
+
+        def worker() -> None:
+            try:
+                answer = self._run(question, None, history, emit=emit)
+                events.put({"type": "done", "answer": answer})
+            except Exception as exc:                    # 兜底：别让线程静默死掉
+                events.put({"type": "error", "message": str(exc)})
+            finally:
+                events.put(None)
+
+        threading.Thread(target=worker, daemon=True).start()
+        while True:
+            item = events.get()
+            if item is None:
+                break
+            yield item
+
+    def _run(self, question: str, tracer=None, history: list[dict] | None = None,
+             emit=None) -> Answer:
         started = time.perf_counter()
         answer = Answer(question=question, llm=self.llm.name)
 
@@ -82,18 +112,27 @@ class SqlAgent:
                                options=[o.label for o in clarification.options])
                 return self._finish(answer, started)
 
-        retrieval = retrieve(question, self.catalog, self.value_index)
+        # 追问往往很短（「那去年呢」），单独拿去检索什么都命中不了，
+        # 所以把上一轮的问题拼进来一起检索
+        retrieval_question = question
+        if history and len(question.strip()) <= 12:
+            retrieval_question = f"{history[-1].get('question', '')} {question}"
+        retrieval = retrieve(retrieval_question, self.catalog, self.value_index)
         tables = retrieval.names() if self.cfg.use_retrieval else list(self.catalog.tables)
         answer.retrieval = retrieval
         if tracer:
             tracer.log("retrieve", tables=retrieval.tables, metrics=retrieval.metrics,
                        matched_values=retrieval.matched_values)
+        if emit:
+            emit("stage", name="retrieve",
+                 tables=[{"name": n, "score": round(s, 1)} for n, s in retrieval.tables])
 
         conn = connect_ro(self.cfg.db_path)
         try:
             prompt = build_user_prompt(question, retrieval, self.catalog,
                                        tables=tables,
-                                       include_rules=self.cfg.use_rules)
+                                       include_rules=self.cfg.use_rules,
+                                       history=history)
             sql = ""
 
             # attempt 1 = 首轮生成；之后每一轮都是带错误上下文的重试
@@ -104,7 +143,16 @@ class SqlAgent:
                                tokens_prompt=len(prompt) // 3)
 
                 try:
-                    raw = self.llm.complete(self.system_prompt, prompt)
+                    if emit is not None and hasattr(self.llm, "complete_stream"):
+                        emit("stage", name="generate", attempt=attempt)
+                        pieces: list[str] = []
+                        for delta in self.llm.complete_stream(self.system_prompt, prompt):
+                            pieces.append(delta)
+                            emit("token", text=delta)
+                        raw = "".join(pieces)
+                    else:
+                        raw = self.llm.complete(self.system_prompt, prompt)
+                        self._accumulate(answer)
                 except LookupError as exc:              # MockLLM 认不出问题
                     answer.error = str(exc)
                     return self._finish(answer, started)
@@ -148,6 +196,9 @@ class SqlAgent:
                         tracer.log("execute", rows=answer.result.row_count,
                                    truncated=answer.result.truncated,
                                    ms=answer.result.elapsed_ms)
+                    if emit:
+                        emit("stage", name="execute", rows=answer.result.row_count,
+                             ms=answer.result.elapsed_ms)
                 except sqlite3.Error as exc:
                     answer.failures.append(
                         {"attempt": attempt, "code": "E3", "message": str(exc)})
@@ -188,17 +239,31 @@ class SqlAgent:
         answer.elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
         answer.understanding = _understand(answer)
         answer.checks = _checks(answer)
+        tokens_in = answer.usage.get("prompt_tokens", 0)
+        tokens_out = answer.usage.get("completion_tokens", 0)
+        answer.usage.update({
+            "total_tokens": tokens_in + tokens_out,
+            "cost_cny": round(tokens_in / 1e6 * self.cfg.price_in_per_m
+                              + tokens_out / 1e6 * self.cfg.price_out_per_m, 6),
+        })
         return answer
+
+    def _accumulate(self, answer: Answer) -> None:
+        usage = getattr(self.llm, "last_usage", None) or {}
+        for key in ("prompt_tokens", "completion_tokens"):
+            answer.usage[key] = answer.usage.get(key, 0) + int(usage.get(key, 0) or 0)
 
     def _summarize(self, answer: Answer) -> str:
         result = answer.result
         assert result is not None
         if self.cfg.has_llm and result.row_count > 0:
             try:
-                return self.llm.complete(
+                summary = self.llm.complete(
                     SUMMARY_PROMPT,
                     build_summary_prompt(answer.question, result.columns, result.rows),
                 ).strip()
+                self._accumulate(answer)
+                return summary
             except Exception:
                 pass                                    # 摘要失败不影响主结果
         return _template_summary(result)
