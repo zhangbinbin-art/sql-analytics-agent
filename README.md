@@ -72,8 +72,10 @@ python run.py --check
 | 静态校验 | `validate.py` | `EXPLAIN` 复用数据库解析器，一次验出语法/表/列 |
 | 只读沙箱 | `execute.py` | `mode=ro` + `query_only` + 超时中断 + 行数上限 |
 | 自修复 | `agent.py` / `repair.py` | 校验/执行失败→带错误上下文重试，最多 2 次，只改实现不改意图 |
-| 歧义澄清 | `clarify.py` | 口径/时间/维度不清时先追问，给 2–4 个选项，不猜 |
+| 歧义澄清 | `clarify.py` | 口径/时间/维度/客群不清时先追问，给 2–4 个选项，不猜 |
 | 幻觉抑制 | `agent.py` | 数据缺失时按 `NOT_SUPPORTED` 明确拒绝，不用别的指标替代 |
+| 全链路留痕 | `trace.py` | 每次提问一个 JSONL，记录检索/生成/校验/执行/修复 |
+| 口径自检 | `agent.py` | 用规则核对 SQL 是否排除取消单、是否折算汇率，不是让模型自夸 |
 | 结果解读 | `agent.py` | 有模型时让模型写，没有时用模板兜底 |
 | Web 界面 | `web/index.html` | 原生 JS，无构建步骤 |
 | 命令行 | `cli.py` | 支持 `--json`、`--show-tables` |
@@ -101,12 +103,21 @@ src/sqlagent/
   execute.py         只读执行
   llm.py             模型客户端 + MockLLM + SQL 提取
   prompt.py          提示词组装
+  repair.py          错误分类与修复反馈
+  clarify.py         歧义检测
   agent.py           主流程
+  trace.py           全链路留痕
   cli.py             命令行
   web.py             HTTP 服务
 web/index.html       单页前端
 prompts/system_prompt.txt  系统提示词
-eval/questions_business.jsonl  10 条业务问题 + golden SQL
+eval/
+  questions_business.jsonl  10 条业务问题 + golden SQL
+  questions_edge.json       20 条边界用例
+  run_eval.py               业务/安全/幻觉/边界评估
+  run_ablation.py           消融实验与故障注入
+  reports/                  历史报告
+traces/              每次提问的链路日志（不入 git）
 docs/                设计与实施文档
 run.py               统一入口
 ```
@@ -128,20 +139,25 @@ run.py               统一入口
 ## 评估
 
 ```bash
-python eval/run_eval.py              # 全量：业务 + 安全 + 幻觉
+python eval/run_eval.py              # 全量：业务 + 安全 + 幻觉 + 边界
 python eval/run_eval.py --suite safety   # 只跑安全专项（不调用模型）
+python eval/run_ablation.py          # 消融实验：四组配置对比
+python eval/run_ablation.py --fault  # 故障注入：测自修复恢复率
 ```
 
 当前基线（`deepseek-flash`，详见 [docs/EVALUATION.md](docs/EVALUATION.md)）：
 
 | 指标 | 数值 |
 |---|---|
-| 执行准确率 EX（严格，10 条业务题） | 90%–100%（两次运行） |
+| 执行准确率 EX（严格，10 条业务题） | 90%–100%（多次运行波动） |
 | 边界用例通过率（20 条） | 100% |
-| P50 延迟 | 4.0s |
+| P50 延迟 | 2.5s |
 | 危险 SQL 拦截率 | 100%（12/12） |
 | 正常 SQL 误杀率 | 0% |
 | 幻觉率 | 0%（4/4 拒答） |
+| 消融：去掉口径规则 | EX 从 100% 掉到 70% |
+| 消融：去掉检索 | EX 从 100% 掉到 90% |
+| 故障注入下自修复恢复率 | 70%（7/10），平均 1.8 轮 |
 
 口径已固化在 `metadata.json` 的 `rules` 里：所有订单类指标默认排除取消单，
 退款单独统计不冲抵 GMV，客单价按单、人均消费按人。
