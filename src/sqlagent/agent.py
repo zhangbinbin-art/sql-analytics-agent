@@ -1,0 +1,256 @@
+# -*- coding: utf-8 -*-
+"""Agent 主流程：检索 → 生成 → 校验 → 执行 →（失败则带着错误上下文重试）→ 解读。
+
+自修复的思路：校验或执行失败时，把「原问题 + 上一版 SQL + 结构化错误反馈 + 表结构」
+回传给模型，最多重试 max_rounds 次。只修实现错误，不改业务意图。
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import time
+from dataclasses import dataclass, field
+
+from . import repair
+from .clarify import Clarification, detect as detect_clarification
+from .config import Config
+from .execute import QueryResult, connect_ro, run
+from .llm import extract_sql, make_llm
+from .prompt import (SUMMARY_PROMPT, build_repair_prompt, build_summary_prompt,
+                     build_user_prompt, load_system_prompt)
+from .retrieve import Retrieval, retrieve
+from .schema import Catalog
+from .validate import validate
+
+
+@dataclass
+class Answer:
+    question: str
+    sql: str | None = None
+    result: QueryResult | None = None
+    summary: str = ""
+    retrieval: Retrieval | None = field(default=None)
+    error: str | None = None
+    llm: str = ""
+    elapsed_ms: float = 0.0
+    attempts: int = 0
+    failures: list[dict] = field(default_factory=list)
+    raw: str | None = None
+    unsupported: bool = False
+    clarification: Clarification | None = None
+    understanding: str = ""
+    checks: list[dict] = field(default_factory=list)
+
+
+class SqlAgent:
+    def __init__(self, cfg: Config, catalog: Catalog,
+                 value_index: dict, llm=None):
+        self.cfg = cfg
+        self.catalog = catalog
+        self.value_index = value_index
+        self.llm = llm or make_llm(cfg)
+        self.system_prompt = load_system_prompt()
+
+    # ------------------------------------------------------------------
+    def ask(self, question: str) -> Answer:
+        started = time.perf_counter()
+        answer = Answer(question=question, llm=self.llm.name)
+
+        # 先问清楚再动手：口径/时间/维度不清时，直接生成 SQL 只会得到一个"看起来对"的错答案
+        if self.cfg.clarify:
+            clarification = detect_clarification(question, self.catalog)
+            if clarification is not None:
+                answer.clarification = clarification
+                return self._finish(answer, started)
+
+        retrieval = retrieve(question, self.catalog, self.value_index)
+        tables = retrieval.names()
+        answer.retrieval = retrieval
+
+        conn = connect_ro(self.cfg.db_path)
+        try:
+            prompt = build_user_prompt(question, retrieval, self.catalog)
+            sql = ""
+
+            # attempt 1 = 首轮生成；之后每一轮都是带错误上下文的重试
+            for attempt in range(1, self.cfg.max_rounds + 2):
+                answer.attempts = attempt
+
+                try:
+                    raw = self.llm.complete(self.system_prompt, prompt)
+                except LookupError as exc:              # MockLLM 认不出问题
+                    answer.error = str(exc)
+                    return self._finish(answer, started)
+                except Exception as exc:                # 网络/接口异常
+                    answer.error = f"生成 SQL 失败：{exc}"
+                    return self._finish(answer, started)
+
+                answer.raw = raw
+
+                # 模型明确说「数据不支持」——这是正确行为，不要再用别的指标凑答案
+                if "NOT_SUPPORTED" in raw.upper():
+                    answer.unsupported = True
+                    answer.summary = _clean_unsupported(raw)
+                    return self._finish(answer, started)
+
+                try:
+                    sql = extract_sql(raw)
+                except ValueError as exc:
+                    answer.error = str(exc)
+                    return self._finish(answer, started)
+                answer.sql = sql
+
+                # ---- 静态校验 ----
+                issue = validate(sql, conn)
+                if issue is not None:
+                    answer.failures.append(
+                        {"attempt": attempt, "code": issue.code, "message": issue.message})
+                    prompt = build_repair_prompt(
+                        question, sql,
+                        repair.build_feedback(issue.code, issue.message, self.catalog, tables),
+                        self.catalog, tables)
+                    continue
+
+                # ---- 执行 ----
+                try:
+                    answer.result = run(conn, sql, self.cfg.max_rows, self.cfg.timeout_s)
+                except sqlite3.Error as exc:
+                    answer.failures.append(
+                        {"attempt": attempt, "code": "E3", "message": str(exc)})
+                    prompt = build_repair_prompt(
+                        question, sql,
+                        repair.build_feedback("E3", str(exc), self.catalog, tables),
+                        self.catalog, tables)
+                    continue
+
+                # ---- 空结果只重试一次，避免死循环 ----
+                if answer.result.row_count == 0 and attempt == 1 and self.cfg.max_rounds >= 1:
+                    answer.failures.append(
+                        {"attempt": attempt, "code": "E4", "message": "查询返回 0 行"})
+                    prompt = build_repair_prompt(
+                        question, sql,
+                        repair.build_feedback("E4", "查询返回 0 行", self.catalog, tables),
+                        self.catalog, tables)
+                    continue
+
+                break
+
+            if answer.result is None:
+                answer.error = (
+                    f"重试 {answer.attempts} 次仍未得到可执行的 SQL"
+                    + (f"；最后一次错误：{answer.failures[-1]['message']}" if answer.failures else "")
+                )
+                return self._finish(answer, started)
+
+            answer.summary = self._summarize(answer)
+            return self._finish(answer, started)
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------------
+    def _finish(self, answer: Answer, started: float) -> Answer:
+        answer.elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        answer.understanding = _understand(answer)
+        answer.checks = _checks(answer)
+        return answer
+
+    def _summarize(self, answer: Answer) -> str:
+        result = answer.result
+        assert result is not None
+        if self.cfg.has_llm and result.row_count > 0:
+            try:
+                return self.llm.complete(
+                    SUMMARY_PROMPT,
+                    build_summary_prompt(answer.question, result.columns, result.rows),
+                ).strip()
+            except Exception:
+                pass                                    # 摘要失败不影响主结果
+        return _template_summary(result)
+
+
+_DATE_RE = re.compile(r"20\d{2}-\d{2}(?:-\d{2})?")
+
+
+def _understand(answer: Answer) -> str:
+    """把「模型理解成了什么」用确定性的方式讲清楚，不额外调模型。"""
+    parts: list[str] = []
+    retrieval = answer.retrieval
+    if retrieval is not None:
+        names = "、".join(retrieval.names())
+        parts.append(f"涉及表：{names or '（无）'}")
+        if retrieval.metrics:
+            parts.append("命中指标：" + "、".join(retrieval.metrics))
+    if answer.sql:
+        dates = sorted(set(_DATE_RE.findall(answer.sql)))
+        if dates:
+            parts.append("时间过滤：" + (f"{dates[0]} ~ {dates[-1]}" if len(dates) > 1 else dates[0]))
+    return "；".join(parts)
+
+
+def _checks(answer: Answer) -> list[dict]:
+    """口径自检：用规则核对 SQL 有没有踩已知的坑。比让模型自夸更可信。"""
+    checks: list[dict] = []
+    sql = (answer.sql or "").lower()
+    result = answer.result
+
+    if answer.unsupported:
+        checks.append({"level": "info", "text": "未生成 SQL：模型判断当前数据不支持该问题"})
+        return checks
+    if answer.clarification is not None:
+        checks.append({"level": "info", "text": "未生成 SQL：等待用户确认口径后再执行"})
+        return checks
+
+    if result is not None:
+        if "fact_order" in sql:
+            if "cancelled" in sql:
+                checks.append({"level": "ok", "text": "已按口径排除取消单（status <> 'cancelled'）"})
+            else:
+                checks.append({"level": "warn", "text": "SQL 未过滤 status，可能把取消单计入"})
+        if "fx_rate_to_usd" in sql:
+            checks.append({"level": "ok", "text": "已按订单汇率折算为美元"})
+        elif "amount" in sql and ("sum(" in sql or "avg(" in sql):
+            checks.append({"level": "warn", "text": "对金额做了聚合但未折算汇率，跨站点不可直接相加"})
+        if result.truncated:
+            checks.append({"level": "warn", "text": f"结果已截断至 {result.row_count} 行"})
+        if result.row_count and all(v is None for v in result.rows[0]):
+            checks.append({"level": "warn", "text": "聚合结果为 NULL，通常是筛选条件过严"})
+        elif result.row_count == 0:
+            checks.append({"level": "warn", "text": "没有匹配数据，请复核时间范围与枚举值"})
+        checks.append({"level": "info", "text": f"查询耗时 {result.elapsed_ms:.0f} ms"})
+    elif answer.error:
+        checks.append({"level": "warn", "text": "SQL 未通过校验或执行失败，详见错误信息"})
+
+    if answer.attempts > 1:
+        checks.append({"level": "info", "text": f"触发自修复 {answer.attempts - 1} 次"})
+    return checks
+
+
+def _clean_unsupported(raw: str) -> str:
+    """把 `NOT_SUPPORTED: xxx` 清洗成一句干净的中文说明。"""
+    text = raw.strip()
+    index = text.upper().find("NOT_SUPPORTED")
+    if index >= 0:
+        text = text[index + len("NOT_SUPPORTED"):]
+    text = text.strip().lstrip(":：`*").strip().strip("`").strip()
+    return text or "当前数据无法回答这个问题。"
+
+
+def _fmt(value) -> str:
+    if isinstance(value, float):
+        return f"{value:,.2f}"
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
+def _template_summary(result: QueryResult) -> str:
+    if result.row_count == 0:
+        return "没有查到数据：可能是时间范围、站点或状态筛选条件不匹配。"
+    if all(value is None for value in result.rows[0]):
+        return "查询执行成功，但没有匹配的数据（聚合结果为 NULL）。"
+    if len(result.columns) == 1 and result.row_count == 1:
+        return f"结果为 {_fmt(result.rows[0][0])}。"
+    head = "，".join(f"{c}={_fmt(v)}" for c, v in zip(result.columns, result.rows[0]))
+    suffix = "（结果已截断）" if result.truncated else ""
+    return f"共 {result.row_count} 行{suffix}。首行：{head}。"
