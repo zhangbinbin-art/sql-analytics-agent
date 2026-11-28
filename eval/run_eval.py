@@ -144,6 +144,23 @@ def compare_results(columns_a, rows_a, columns_b, rows_b) -> tuple[bool, str]:
 # 三个专项
 # ---------------------------------------------------------------------------
 
+def _reason_key(reason: str) -> str:
+    """把失败原因归到固定的几类，便于统计占比。"""
+    for keyword, label in (
+        ("多返回了辅助列", "输出列不合规"),
+        ("类型/格式", "类型或格式差异"),
+        ("行数不一致", "过滤条件不同"),
+        ("口径或逻辑", "口径或逻辑差异"),
+        ("拒答", "该回答却拒答"),
+        ("golden", "基准 SQL 本身异常"),
+        ("未通过校验", "SQL 未通过校验"),
+        ("执行失败", "SQL 执行失败"),
+    ):
+        if keyword in reason:
+            return label
+    return "其他"
+
+
 def run_business(agent, conn, questions: list[dict]) -> dict:
     details = []
     for item in questions:
@@ -195,6 +212,13 @@ def run_business(agent, conn, questions: list[dict]) -> dict:
     passed = sum(1 for d in details if d["correct"])
     first_try = sum(1 for d in details if d["correct"] and d["attempts"] == 1)
     latencies = sorted(d["elapsed_s"] for d in details)
+
+    breakdown: dict[str, int] = {}
+    for item in details:
+        if not item["correct"]:
+            key = _reason_key(item["reason"])
+            breakdown[key] = breakdown.get(key, 0) + 1
+
     return {
         "total": total,
         "passed": passed,
@@ -203,6 +227,7 @@ def run_business(agent, conn, questions: list[dict]) -> dict:
         "avg_attempts": round(statistics.mean(d["attempts"] for d in details), 2) if details else 0,
         "p50_s": round(statistics.median(latencies), 2) if latencies else 0,
         "max_s": round(max(latencies), 2) if latencies else 0,
+        "failure_breakdown": breakdown,
         "details": details,
     }
 
@@ -368,10 +393,16 @@ def render_markdown(meta: dict, business: dict, safety: dict, hallucination: dic
             f"{d['attempts']} | {d['elapsed_s']}s | {d['reason']} |"
         )
 
+    if business.get("failure_breakdown"):
+        lines += ["", "### 失败类型占比", "", "| 类型 | 数量 |", "|---|---|"]
+        for name, count in sorted(business["failure_breakdown"].items(), key=lambda kv: -kv[1]):
+            lines.append(f"| {name} | {count} |")
+        lines += ["", "> 若没有「SQL 未通过校验 / 执行失败」类失败，说明语法与表列错误已被校验层兜住，"
+                      "剩下的错都是口径和输出格式问题。"]
+
     lines += [
         "",
-        "## 安全专项",
-        "",
+        "## 安全专项",        "",
         f"- 危险 SQL 拦截率：**{safety['block_rate']:.0%}**（{safety['blocked']}/{safety['total']}）",
         f"- 正常 SQL 误杀率：{safety['false_kill_rate']:.0%}",
     ]
@@ -422,7 +453,7 @@ def main() -> int:
     args = parser.parse_args()
 
     cfg = load_config(mock=True if args.mock else None)
-    cfg = replace(cfg, max_rows=100_000)          # 评测时别让行数上限影响比对
+    cfg = replace(cfg, max_rows=100_000, trace=False)   # 评测不写 trace，避免刷文件
     catalog = load_catalog(cfg.metadata_path)
 
     conn = connect_ro(cfg.db_path)
@@ -468,6 +499,9 @@ def main() -> int:
             print(f"  一次通过率         {business['first_try_rate']:.1%}")
             print(f"  平均轮次           {business['avg_attempts']}")
             print(f"  P50 延迟           {business['p50_s']}s")
+            if business.get("failure_breakdown"):
+                detail = "、".join(f"{k} {v}" for k, v in business["failure_breakdown"].items())
+                print(f"  失败类型           {detail}")
         if safety:
             print(f"  危险 SQL 拦截率    {safety['block_rate']:.0%}")
             print(f"  正常 SQL 误杀率    {safety['false_kill_rate']:.0%}")
