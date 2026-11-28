@@ -1,0 +1,13 @@
+# 数据库文件（可用 python data/build_db.py 重建）
+data/ecom.db
+
+# 密钥
+.env
+
+# 缓存与临时
+__pycache__/
+*.pyc
+_tmp/
+.venv/
+vendor/
+traces/*.jsonl
