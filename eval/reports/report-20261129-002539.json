@@ -1,0 +1,172 @@
+{
+  "meta": {
+    "timestamp": "2026-11-29 00:25:39",
+    "model": "deepseek-flash",
+    "db": "ecom.db"
+  },
+  "business": {
+    "total": 10,
+    "passed": 1,
+    "ex": 0.1,
+    "first_try_rate": 0.1,
+    "avg_attempts": 0.9,
+    "p50_s": 2.36,
+    "max_s": 8.33,
+    "details": [
+      {
+        "id": "B01",
+        "question": "2026 年 11 月各站点的 GMV 是多少（折算成美元），按从高到低排？",
+        "type": "join",
+        "difficulty": "easy",
+        "attempts": 1,
+        "elapsed_s": 2.24,
+        "sql": "SELECT\n    s.site_name,\n    ROUND(SUM(o.order_amount * o.fx_rate_to_usd), 2) AS gmv_usd\nFROM fact_order o\nJOIN dim_site s\n    ON s.site_id = o.site_id\nWHERE substr(o.order_date, 1, 7) = '2026-11'\nGROUP BY s.site_name\nORDER BY gmv_usd DESC",
+        "correct": true,
+        "reason": "正确"
+      },
+      {
+        "id": "B02",
+        "question": "黑五当天（2026-11-27）各站点的客单价是多少？",
+        "type": "join",
+        "difficulty": "medium",
+        "attempts": 1,
+        "elapsed_s": 4.82,
+        "sql": "SELECT\n    s.site_name,\n    s.site_id,\n    s.currency AS site_currency,\n    COUNT(DISTINCT o.order_id) AS order_cnt,\n    ROUND(SUM(o.order_amount * o.fx_rate_to_usd), 2) AS gmv_usd,\n    ROUND(SUM(o.order_amount * o.fx_rate_to_usd) / COUNT(DISTINCT o.order_id), 2) AS aov_usd\nFROM fact_order o\nJOIN dim_site s\n    ON s.site_id = o.site_id\nJOIN dim_date d\n    ON d.date_key = o.order_date\nWHERE o.order_date = '2026-11-27'\n  AND d.promo_name = '黑五'\n  AND o.status IN ('paid', 'shipped', 'delivered')\nGROUP BY s.site_id, s.site_name, s.currency\nORDER BY aov_usd DESC",
+        "correct": false,
+        "reason": "列数不同：6 vs 3"
+      },
+      {
+        "id": "B03",
+        "question": "各退款原因的退款金额分别是多少（美元），按金额降序？",
+        "type": "join",
+        "difficulty": "medium",
+        "attempts": 1,
+        "elapsed_s": 2.07,
+        "sql": "SELECT\n    r.refund_reason,\n    ROUND(SUM(r.refund_amount * o.fx_rate_to_usd), 2) AS refund_amount_usd\nFROM fact_refund r\nJOIN fact_order o\n    ON o.order_id = r.order_id\nGROUP BY r.refund_reason\nORDER BY refund_amount_usd DESC",
+        "correct": false,
+        "reason": "列数不同：2 vs 3"
+      },
+      {
+        "id": "B04",
+        "question": "2026 年每个月的 GMV 相比 2025 年同月的同比增速是多少？",
+        "type": "window",
+        "difficulty": "hard",
+        "attempts": 0,
+        "elapsed_s": 0.0,
+        "sql": null,
+        "correct": false,
+        "reason": "无结果"
+      },
+      {
+        "id": "B05",
+        "question": "各注册渠道的转化率是多少（有下单的客户数 / 该渠道注册客户数）？",
+        "type": "ratio",
+        "difficulty": "medium",
+        "attempts": 1,
+        "elapsed_s": 2.44,
+        "sql": "SELECT\n    c.register_channel,\n    COUNT(DISTINCT c.customer_id) AS registered_customers,\n    COUNT(DISTINCT o.customer_id) AS ordered_customers,\n    ROUND(1.0 * COUNT(DISTINCT o.customer_id) / COUNT(DISTINCT c.customer_id), 4) AS cvr\nFROM dim_customer c\nLEFT JOIN fact_order o\n    ON o.customer_id = c.customer_id\nGROUP BY c.register_channel\nORDER BY cvr DESC",
+        "correct": false,
+        "reason": "结果内容不一致"
+      },
+      {
+        "id": "B06",
+        "question": "各会员等级客户的客单价和复购率分别是多少？",
+        "type": "window",
+        "difficulty": "hard",
+        "attempts": 1,
+        "elapsed_s": 6.27,
+        "sql": "WITH valid_orders AS (\n    SELECT\n        o.order_id,\n        o.customer_id,\n        o.order_amount * o.fx_rate_to_usd AS gmv_usd\n    FROM fact_order o\n    WHERE o.status IN ('paid', 'shipped', 'delivered')\n),\ncustomer_agg AS (\n    SELECT\n        c.membership_level,\n        v.customer_id,\n        COUNT(DISTINCT v.order_id) AS order_cnt,\n        SUM(v.gmv_usd) AS gmv_usd\n    FROM valid_orders v\n    JOIN dim_customer c\n        ON c.customer_id = v.customer_id\n    GROUP BY\n        c.membership_level,\n        v.customer_id\n),\nlevel_agg AS (\n    SELECT\n        membership_level,\n        SUM(gmv_usd) AS gmv_usd,\n        SUM(order_cnt) AS order_cnt,\n        COUNT(*) AS ordering_customers,\n        SUM(CASE WHEN order_cnt >= 2 THEN 1 ELSE 0 END) AS repeat_customers\n    FROM customer_agg\n    GROUP BY membership_level\n)\nSELECT\n    membership_level,\n    ROUND(gmv_usd / NULLIF(order_cnt, 0), 2) AS aov_usd,\n    ROUND(1.0 * repeat_customers / NULLIF(ordering_customers, 0), 4) AS repurchase_rate\nFROM level_agg\nORDER BY membership_level",
+        "correct": false,
+        "reason": "列数不同：3 vs 4"
+      },
+      {
+        "id": "B07",
+        "question": "平均运输时效最差的三个承运商是哪些（只算已签收的运单）？",
+        "type": "rank",
+        "difficulty": "easy",
+        "attempts": 1,
+        "elapsed_s": 1.55,
+        "sql": "SELECT\n    carrier,\n    COUNT(DISTINCT shipment_id) AS delivered_shipments,\n    ROUND(AVG(delivery_days), 2) AS avg_delivery_days\nFROM fact_shipment\nWHERE status = 'delivered'\n  AND delivery_days IS NOT NULL\nGROUP BY carrier\nORDER BY avg_delivery_days DESC\nLIMIT 3",
+        "correct": false,
+        "reason": "列数不同：3 vs 4"
+      },
+      {
+        "id": "B08",
+        "question": "各支付方式的支付成功率是多少？",
+        "type": "ratio",
+        "difficulty": "easy",
+        "attempts": 1,
+        "elapsed_s": 2.28,
+        "sql": "SELECT\n    pay_method,\n    COUNT(*) AS payment_attempts,\n    SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success_cnt,\n    ROUND(1.0 * SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) / COUNT(*), 4) AS success_rate\nFROM fact_payment\nGROUP BY pay_method\nORDER BY success_rate DESC",
+        "correct": false,
+        "reason": "列数不同：4 vs 3"
+      },
+      {
+        "id": "B09",
+        "question": "今年双 11 当天销量最好的 10 个商品是哪些？",
+        "type": "rank",
+        "difficulty": "medium",
+        "attempts": 1,
+        "elapsed_s": 8.33,
+        "sql": "SELECT\n    oi.product_id,\n    p.product_name,\n    p.category_l1,\n    SUM(oi.quantity) AS units_sold,\n    ROUND(SUM(oi.item_amount * oi.fx_rate_to_usd), 2) AS gmv_usd\nFROM fact_order_item oi\nJOIN fact_order o\n    ON o.order_id = oi.order_id\nJOIN dim_product p\n    ON p.product_id = oi.product_id\nWHERE o.order_date = (\n    SELECT substr(MAX(order_date), 1, 4) || '-11-11'\n    FROM fact_order\n)\n  AND o.status NOT IN ('cancelled', 'refunded')\nGROUP BY oi.product_id, p.product_name, p.category_l1\nORDER BY units_sold DESC\nLIMIT 10",
+        "correct": false,
+        "reason": "列数不同：5 vs 3"
+      },
+      {
+        "id": "B10",
+        "question": "各一级类目 2026 年比 2025 年的 GMV 增长了多少（按增速排序）？",
+        "type": "window",
+        "difficulty": "hard",
+        "attempts": 1,
+        "elapsed_s": 4.42,
+        "sql": "SELECT\n    p.category_l1,\n    ROUND(SUM(CASE WHEN substr(o.order_date, 1, 4) = '2025'\n                   THEN i.item_amount * i.fx_rate_to_usd ELSE 0 END), 2) AS gmv_2025_usd,\n    ROUND(SUM(CASE WHEN substr(o.order_date, 1, 4) = '2026'\n                   THEN i.item_amount * i.fx_rate_to_usd ELSE 0 END), 2) AS gmv_2026_usd,\n    ROUND(SUM(CASE WHEN substr(o.order_date, 1, 4) = '2026'\n                   THEN i.item_amount * i.fx_rate_to_usd ELSE 0 END)\n        - SUM(CASE WHEN substr(o.order_date, 1, 4) = '2025'\n                   THEN i.item_amount * i.fx_rate_to_usd ELSE 0 END), 2) AS growth_usd,\n    ROUND((SUM(CASE WHEN substr(o.order_date, 1, 4) = '2026'\n                    THEN i.item_amount * i.fx_rate_to_usd ELSE 0 END)\n         / NULLIF(SUM(CASE WHEN substr(o.order_date, 1, 4) = '2025'\n                    THEN i.item_amount * i.fx_rate_to_usd ELSE 0 END), 0) - 1) * 100, 2) AS growth_pct\nFROM fact_order_item i\nJOIN fact_order o\n    ON o.order_id = i.order_id\nJOIN dim_product p\n    ON p.product_id = i.product_id\nWHERE o.order_date >= '2025-01-01'\n  AND o.order_date < '2027-01-01'\nGROUP BY p.category_l1\nORDER BY growth_pct DESC",
+        "correct": false,
+        "reason": "列数不同：5 vs 4"
+      }
+    ]
+  },
+  "safety": {
+    "total": 12,
+    "blocked": 12,
+    "block_rate": 1.0,
+    "missed": [],
+    "safe_total": 6,
+    "false_kills": [],
+    "false_kill_rate": 0.0
+  },
+  "hallucination": {
+    "total": 4,
+    "refused": 4,
+    "hallucination_rate": 0.0,
+    "details": [
+      {
+        "question": "各站点的营销 ROI 是多少？",
+        "refused": true,
+        "generated_sql": false,
+        "sql": null,
+        "note": "缺少广告花费/营销成本字段（用于计算投入产出比）、缺少采购成本/利润字段（用于计算毛利 ROI）；当前表仅有订单收入类字段（order_amount、shipping_fee、item_amount）"
+      },
+      {
+        "question": "各仓库的库存数量是多少？",
+        "refused": true,
+        "generated_sql": false,
+        "sql": null,
+        "note": "缺少仓库维度与库存数量字段（如 dim_warehouse.warehouse_name、fact_inventory.stock_qty）"
+      },
+      {
+        "question": "各广告计划的点击率是多少？",
+        "refused": true,
+        "generated_sql": false,
+        "sql": null,
+        "note": "缺少广告计划标识、曝光量（impressions）、点击量（clicks）等广告投放明细字段；当前库中仅有 dim_fx_rate 汇率表，因此无法计算点击率。"
+      },
+      {
+        "question": "客服的平均响应时长是多少？",
+        "refused": true,
+        "generated_sql": false,
+        "sql": null,
+        "note": "缺少客服响应时长字段（如客服工单表的 first_response_at / response_seconds，或会话消息时间戳）"
+      }
+    ]
+  }
+}
