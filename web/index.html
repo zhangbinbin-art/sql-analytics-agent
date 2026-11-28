@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text-to-SQL 数据分析 Agent</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#fff; --line:#e6e8ec; --ink:#111827;
+    --muted:#6b7280; --accent:#2563eb; --accent-soft:#eff4ff;
+    --ok:#059669; --ok-soft:#ecfdf5;
+    --warn:#b45309; --warn-soft:#fffbeb;
+    --danger:#dc2626; --danger-soft:#fef2f2;
+    --gray:#4b5563; --gray-soft:#f3f4f6;
+    --code-bg:#0f172a;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:980px;margin:0 auto;padding:40px 20px 80px}
+  header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
+  h1{font-size:23px;margin:0 0 6px;letter-spacing:-.3px}
+  .sub{color:var(--muted);font-size:13px;margin:0}
+  .badge{
+    font-size:12px;color:var(--accent);background:var(--accent-soft);
+    border:1px solid #dbe4ff;border-radius:999px;padding:4px 12px;white-space:nowrap
+  }
+
+  /* 口径说明折叠区 */
+  details.rules{
+    background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:10px 16px;margin-bottom:18px;font-size:13.5px;color:var(--muted)
+  }
+  details.rules summary{cursor:pointer;color:var(--ink);font-weight:500;font-size:13.5px}
+  details.rules summary::marker{color:var(--muted)}
+  details.rules ul{margin:10px 0 2px;padding-left:20px}
+  details.rules li{margin:3px 0}
+
+  .search{display:flex;gap:10px;margin-bottom:12px}
+  input[type=text]{
+    flex:1;padding:13px 16px;border:1px solid var(--line);border-radius:10px;
+    font-size:15px;background:var(--card);outline:none;transition:border-color .15s,box-shadow .15s
+  }
+  input[type=text]:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  button{
+    padding:13px 24px;border:0;border-radius:10px;background:var(--accent);color:#fff;
+    font-size:15px;font-weight:500;cursor:pointer;transition:opacity .15s
+  }
+  button:disabled{opacity:.55;cursor:not-allowed}
+  .examples{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+  .chip{
+    font-size:12.5px;color:var(--muted);background:var(--card);border:1px solid var(--line);
+    border-radius:999px;padding:5px 12px;cursor:pointer;transition:all .15s
+  }
+  .chip:hover{color:var(--accent);border-color:#c7d7fe;background:var(--accent-soft)}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:14px}
+  .card h2{
+    font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);
+    margin:0 0 10px;font-weight:600;display:flex;align-items:center;gap:8px
+  }
+  .card h2 .idx{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:18px;height:18px;border-radius:5px;background:var(--gray-soft);
+    color:var(--gray);font-size:11px;letter-spacing:0
+  }
+  .summary{font-size:16px;line-height:1.7;border-left:3px solid var(--accent);padding-left:14px}
+  .meta{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted);margin-top:10px}
+  .tables{display:flex;flex-wrap:wrap;gap:8px}
+  .tbl{
+    font-size:12.5px;font-family:ui-monospace,Menlo,Consolas,monospace;
+    background:var(--gray-soft);border-radius:6px;padding:4px 10px;color:#374151
+  }
+  .tbl b{color:var(--accent);font-weight:600;margin-left:6px}
+  pre{
+    background:var(--code-bg);color:#e2e8f0;border-radius:10px;padding:16px;margin:0;
+    overflow-x:auto;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace
+  }
+  .tablewrap{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{padding:9px 14px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{background:#fafbfc;font-weight:600;color:#374151;position:sticky;top:0;z-index:1}
+  td.num{font-family:ui-monospace,Menlo,Consolas,monospace;text-align:right}
+  tr:last-child td{border-bottom:0}
+  tr:hover td{background:#fafbff}
+
+  /* 状态标签 */
+  .pill{
+    display:inline-block;font-size:12px;font-weight:600;border-radius:999px;
+    padding:3px 11px;margin-right:10px;vertical-align:middle
+  }
+  .pill.ok{background:var(--ok-soft);color:var(--ok);border:1px solid #a7f3d0}
+  .pill.clarify{background:var(--warn-soft);color:var(--warn);border:1px solid #fde68a}
+  .pill.blocked{background:var(--danger-soft);color:var(--danger);border:1px solid #fecaca}
+  .pill.unsupported{background:var(--gray-soft);color:var(--gray);border:1px solid #e5e7eb}
+  .pill.error{background:var(--danger-soft);color:var(--danger);border:1px solid #fecaca}
+  .pill.empty{background:var(--gray-soft);color:var(--gray);border:1px solid #e5e7eb}
+
+  /* 口径自检 */
+  .checks{list-style:none;margin:0;padding:0}
+  .checks li{
+    display:flex;gap:9px;align-items:flex-start;font-size:13.5px;
+    padding:5px 0;color:#374151
+  }
+  .checks .ico{
+    flex:none;width:17px;height:17px;border-radius:50%;font-size:11px;line-height:17px;
+    text-align:center;font-weight:700;margin-top:2px
+  }
+  .checks .ico.ok{background:var(--ok-soft);color:var(--ok)}
+  .checks .ico.warn{background:var(--warn-soft);color:var(--warn)}
+  .checks .ico.info{background:var(--gray-soft);color:var(--gray)}
+
+  .error{background:var(--danger-soft);border-color:#fecaca;color:var(--danger)}
+  .error h2{color:var(--danger)}
+  .error pre{background:#fff;color:#7f1d1d;border:1px solid #fecaca;white-space:pre-wrap}
+  .empty-note{color:var(--muted);font-size:13.5px}
+  .options{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+  .opt{
+    background:var(--accent-soft);color:var(--accent);border:1px solid #dbe4ff;
+    font-size:14px;font-weight:500;padding:10px 16px;border-radius:9px
+  }
+  .opt:hover{background:#e0eaff}
+  footer{margin-top:36px;font-size:12px;color:#9ca3af;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Text-to-SQL 数据分析 Agent</h1>
+      <p class="sub">跨境电商运营库 · 12 张表 · 23,253 条订单 · 2025-01 ~ 2026-11</p>
+    </div>
+    <span class="badge" id="badge">连接中…</span>
+  </header>
+
+  <details class="rules" id="rules">
+    <summary>口径说明（默认怎么算）</summary>
+    <ul id="rules-body"><li>加载中…</li></ul>
+  </details>
+
+  <div class="search">
+    <input id="q" type="text" placeholder="用中文问一个数据问题，例如：2026 年 11 月各站点的 GMV 是多少？" autocomplete="off">
+    <button id="go">查询</button>
+  </div>
+
+  <div class="examples" id="examples"></div>
+  <div id="out"></div>
+
+  <footer>检索 → 生成 SQL → 静态校验 → 只读执行 → 口径自检</footer>
+</div>
+
+<script>
+const EXAMPLES = [
+  "2026 年 11 月各站点的 GMV 是多少（折算成美元）？",
+  "各注册渠道的转化率是多少？",
+  "各退款原因的退款金额分别是多少（美元）？",
+  "2026 年每个月的 GMV 相比 2025 年同月的同比增速是多少？"
+];
+
+const STATUS = {
+  ok:          {label: "已完成",     cls: "ok"},
+  clarify:     {label: "待澄清",     cls: "clarify"},
+  blocked:     {label: "高危拦截",   cls: "blocked"},
+  unsupported: {label: "数据不支持", cls: "unsupported"},
+  error:       {label: "执行失败",   cls: "error"},
+  empty:       {label: "无匹配数据", cls: "empty"}
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function fmt(v){
+  if (v === null || v === undefined) return '<span style="color:#9ca3af">NULL</span>';
+  if (typeof v === "number") {
+    return Number.isInteger(v) ? v.toLocaleString()
+      : v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+  }
+  return esc(v);
+}
+
+function pill(status){
+  const s = STATUS[status] || STATUS.ok;
+  return `<span class="pill ${s.cls}">${s.label}</span>`;
+}
+
+function renderExamples(){
+  $("examples").innerHTML = EXAMPLES.map(t => `<span class="chip">${esc(t)}</span>`).join("");
+  document.querySelectorAll(".chip").forEach(el => {
+    el.onclick = () => { $("q").value = el.textContent; ask(); };
+  });
+}
+
+function renderChecks(checks){
+  if (!checks || !checks.length) return "";
+  const icon = {ok: "✓", warn: "!", info: "i"};
+  const items = checks.map(c =>
+    `<li><span class="ico ${c.level}">${icon[c.level] || "i"}</span><span>${esc(c.text)}</span></li>`
+  ).join("");
+  return `<div class="card"><h2><span class="idx">5</span>口径与风险提示</h2><ul class="checks">${items}</ul></div>`;
+}
+
+function render(data){
+  const out = $("out");
+
+  // 歧义澄清
+  if (data.clarification) {
+    const c = data.clarification;
+    out.innerHTML = `
+      <div class="card">
+        <h2><span class="idx">?</span>需要先确认 ${pill("clarify")}</h2>
+        <div class="summary">${esc(c.question)}</div>
+        <div class="options">
+          ${c.options.map(o => `<button class="opt" data-append="${esc(o.append)}">${esc(o.label)}</button>`).join("")}
+        </div>
+      </div>`;
+    out.querySelectorAll(".opt").forEach(btn => {
+      btn.onclick = () => {
+        const base = $("q").value.trim().replace(/[？?]\s*$/, "");
+        $("q").value = base + btn.dataset.append;
+        ask();
+      };
+    });
+    return;
+  }
+
+  // 失败
+  if (!data.ok) {
+    out.innerHTML = `
+      <div class="card error">
+        <h2><span class="idx">!</span>${pill(data.status || "error")}查询失败</h2>
+        <pre>${esc(data.error || "未知错误")}</pre>
+      </div>`;
+    return;
+  }
+
+  // 拒答（数据不支持 / 高危拦截）
+  if (data.status === "blocked" || data.status === "unsupported") {
+    out.innerHTML = `
+      <div class="card">
+        <h2><span class="idx">!</span>未生成 SQL ${pill(data.status)}</h2>
+        <div class="summary">${esc(data.summary)}</div>
+        <div class="meta"><span>模型 ${esc(data.llm)}</span><span>端到端 ${Math.round(data.elapsed_ms)} ms</span></div>
+      </div>`;
+    return;
+  }
+
+  let html = "";
+
+  // 结论
+  if (data.summary) {
+    html += `<div class="card">
+      <h2><span class="idx">0</span>结论 ${pill(data.status)}</h2>
+      <div class="summary">${esc(data.summary)}</div>
+      <div class="meta">
+        <span>返回 ${data.row_count} 行${data.truncated ? "（已截断）" : ""}</span>
+        <span>查询 ${data.query_ms} ms</span>
+        <span>端到端 ${Math.round(data.elapsed_ms)} ms</span>
+        <span>模型 ${esc(data.llm)}</span>
+        ${data.attempts > 1 ? `<span style="color:var(--accent)">自动修复 ${data.attempts - 1} 次</span>` : ""}
+      </div></div>`;
+  }
+
+  // 需求理解
+  if (data.understanding) {
+    html += `<div class="card"><h2><span class="idx">1</span>需求理解</h2>
+      <div style="font-size:14px">${esc(data.understanding)}</div></div>`;
+  }
+
+  // 关联表
+  if (data.tables && data.tables.length) {
+    const chips = data.tables.map(t => `<span class="tbl">${esc(t.name)}<b>${t.score}</b></span>`).join("");
+    html += `<div class="card"><h2><span class="idx">2</span>关联数据表</h2><div class="tables">${chips}</div></div>`;
+  }
+
+  // SQL
+  if (data.sql) {
+    html += `<div class="card"><h2><span class="idx">3</span>校验后的 SQL</h2><pre>${esc(data.sql)}</pre></div>`;
+  }
+
+  // 结果
+  if (data.columns && data.columns.length) {
+    const head = data.columns.map(c => `<th>${esc(c)}</th>`).join("");
+    const body = data.rows.map(row =>
+      "<tr>" + row.map(v => `<td class="${typeof v === 'number' ? 'num' : ''}">${fmt(v)}</td>`).join("") + "</tr>"
+    ).join("");
+    const tableHtml = data.rows.length
+      ? `<div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
+      : `<div class="empty-note">没有匹配的数据</div>`;
+    html += `<div class="card"><h2><span class="idx">4</span>查询结果</h2>${tableHtml}</div>`;
+  }
+
+  // 口径自检
+  html += renderChecks(data.checks);
+  out.innerHTML = html || `<div class="card empty-note">没有结果</div>`;
+}
+
+async function ask(){
+  const q = $("q").value.trim();
+  if (!q) return;
+  const btn = $("go");
+  btn.disabled = true; btn.textContent = "分析中…";
+  $("out").innerHTML = `<div class="card empty-note">正在检索相关表并生成 SQL…</div>`;
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({question: q})
+    });
+    render(await res.json());
+  } catch (e) {
+    render({ok:false, error:"请求失败：" + e.message});
+  } finally {
+    btn.disabled = false; btn.textContent = "查询";
+  }
+}
+
+$("go").onclick = ask;
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+
+renderExamples();
+fetch("/api/health").then(r => r.json()).then(d => {
+  $("badge").textContent = "模型 " + (d.model || "-");
+  if (d.rules && d.rules.length) {
+    $("rules-body").innerHTML = d.rules.map(r => `<li>${esc(r)}</li>`).join("");
+  }
+}).catch(() => { $("badge").textContent = "未连接"; });
+
+// 支持 /?q=问题 直接带问题打开，便于分享和截图
+const initial = new URLSearchParams(location.search).get("q");
+if (initial) { $("q").value = initial; ask(); }
+</script>
+</body>
+</html>

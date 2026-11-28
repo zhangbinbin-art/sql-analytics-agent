@@ -1,0 +1,142 @@
+# -*- coding: utf-8 -*-
+"""Web 界面（标准库 http.server，零依赖）。
+
+只做五件事：输入问题 → 看召回了哪些表 → 看 SQL → 看结果表 → 看结论。
+"""
+
+from __future__ import annotations
+
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .agent import SqlAgent, Answer
+from .config import Config
+from .execute import connect_ro
+from .retrieve import build_value_index
+from .schema import load_catalog
+
+ROOT = Path(__file__).resolve().parents[2]
+INDEX_PATH = ROOT / "web" / "index.html"
+
+
+def _status(answer: Answer) -> str:
+    if answer.clarification is not None:
+        return "clarify"
+    if answer.unsupported:
+        text = answer.summary or ""
+        if any(k in text for k in ("只读", "DDL", "DML", "删除", "写入", "破坏性")):
+            return "blocked"
+        return "unsupported"
+    if answer.error:
+        return "error"
+    if answer.result is not None and answer.result.row_count == 0:
+        return "empty"
+    return "ok"
+
+
+def _payload(answer: Answer) -> dict:
+    retrieval = answer.retrieval
+    result = answer.result
+    return {
+        "ok": answer.error is None,
+        "status": _status(answer),
+        "question": answer.question,
+        "error": answer.error,
+        "summary": answer.summary,
+        "sql": answer.sql,
+        "llm": answer.llm,
+        "elapsed_ms": answer.elapsed_ms,
+        "understanding": answer.understanding,
+        "checks": answer.checks,
+        "attempts": answer.attempts,
+        "failures": answer.failures,
+        "unsupported": answer.unsupported,
+        "clarification": answer.clarification.to_dict() if answer.clarification else None,
+        "tables": [{"name": n, "score": round(s, 2)}
+                   for n, s in (retrieval.tables if retrieval else [])],
+        "matched_values": [f"{t}.{c} = {v}" for t, c, v in (retrieval.matched_values if retrieval else [])],
+        "columns": result.columns if result else [],
+        "rows": [[_jsonable(v) for v in row] for row in (result.rows if result else [])],
+        "row_count": result.row_count if result else 0,
+        "truncated": result.truncated if result else False,
+        "query_ms": result.elapsed_ms if result else 0,
+    }
+
+
+def _jsonable(value):
+    if value is None or isinstance(value, (int, float, str, bool)):
+        return value
+    return str(value)
+
+
+class Handler(BaseHTTPRequestHandler):
+    agent: SqlAgent | None = None
+
+    def log_message(self, fmt, *args):      # 静默，避免刷屏
+        return
+
+    def _send(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status: int, data: dict) -> None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self._send(status, body, "application/json; charset=utf-8")
+
+    def do_GET(self) -> None:
+        if self.path in ("/", "/index.html"):
+            if not INDEX_PATH.exists():
+                self._send(500, b"missing web/index.html", "text/plain; charset=utf-8")
+                return
+            self._send(200, INDEX_PATH.read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/api/health":
+            self._json(200, {"ok": True,
+                             "model": self.agent.llm.name if self.agent else "",
+                             "rules": list(self.agent.catalog.rules) if self.agent else []})
+        else:
+            self._send(404, b"not found", "text/plain; charset=utf-8")
+
+    def do_POST(self) -> None:
+        if self.path != "/api/ask" or self.agent is None:
+            self._json(404, {"ok": False, "error": "not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b"{}"
+            question = (json.loads(raw).get("question") or "").strip()
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        if not question:
+            self._json(400, {"ok": False, "error": "问题不能为空"})
+            return
+        try:
+            self._json(200, _payload(self.agent.ask(question)))
+        except Exception as exc:                       # 兜底，避免整个服务挂掉
+            self._json(500, {"ok": False, "error": f"服务端异常：{exc}"})
+
+
+def serve(cfg: Config, port: int = 8000, host: str = "127.0.0.1") -> int:
+    catalog = load_catalog(cfg.metadata_path)
+    conn = connect_ro(cfg.db_path)
+    try:
+        value_index = build_value_index(conn, catalog)
+    finally:
+        conn.close()
+
+    Handler.agent = SqlAgent(cfg, catalog, value_index)
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"\n  Text-to-SQL Agent 已启动: http://{host}:{port}")
+    print(f"  模型: {Handler.agent.llm.name}   数据库: {cfg.db_path.name}")
+    print("  按 Ctrl+C 停止\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  已停止")
+    finally:
+        server.server_close()
+    return 0
