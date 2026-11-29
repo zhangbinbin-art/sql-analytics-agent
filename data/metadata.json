@@ -15,10 +15,11 @@
     "fact_order.order_amount 已是明细汇总的冗余字段，用它算金额就不要再 join fact_order_item 求和，否则会翻倍。",
     "「履约时长」专指 delivered_at - order_date（签收减下单），归期按 order_date；「运输时效 / 承运商时效」专指 delivery_days（发货到签收），两者不要混用；delivered_at 为空的订单在算履约时长时排除。",
     "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。",
-    "所有汇总、计数、件数类指标（销量、件数、间夜数、订单数、占比）使用与销售额完全相同的状态过滤，不得只对金额过滤。",
-    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日；归期以表声明的 time_field 为准，不得用于预订日期/下单日期替代入住日期这类错误字段。",
+    "所有汇总/计数/件数类指标沿用销售额的状态过滤；时间一律左闭右开，归期以表声明的 time_field 为准。",
     "退款不计入销售额，退款单独用 fact_refund 统计；已退款订单仍算销售。",
-    "cancelled 一律排除；shipped / delivered 计入销售。"
+    "cancelled 一律排除；shipped / delivered 计入销售。",
+    "退款类指标（退款订单数、退款金额、退款率）不排除已取消订单：退款与销售的状态口径不同，只有销售额才排除 cancelled。",
+    "退款类指标按「退款时间 refund_at」归期，不按下单时间 order_date；退款金额用 refund_amount。"
   ],
   "checks": {
     "sales_amount_column": "order_amount",
@@ -634,7 +635,13 @@
           "type": "INTEGER",
           "comment": "是否已退货入库：1 是，0 否"
         }
-      ]
+      ],
+      "granularity": "order",
+      "grain_key": "refund_id",
+      "status_field": "",
+      "time_field": "refund_at",
+      "revenue_column": "refund_amount",
+      "excluded_revenue_columns": []
     },
     "fact_shipment": {
       "comment": "物流事实表，一行一个运单，算履约时效用它",

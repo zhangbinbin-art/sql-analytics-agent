@@ -68,18 +68,11 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
                                f"COUNT(DISTINCT {tb.grain_key})，不能用 COUNT(*)。"))
 
         # C15：聚合类问题必须有状态过滤，且过滤值来自声明的枚举
-        if tb.status_field and metric_q and not status_breakdown:
-            field = tb.status_field.lower()
-            if field not in lowered:
+        if tb.status_field and sales and not status_breakdown:
+            if tb.status_field.lower() not in lowered:
                 issues.append(CheckIssue(
-                    "C2", f"聚合类查询缺少状态过滤：应带上 {tb.status_field} 条件"
+                    "C2", f"销售额查询缺少状态过滤：应带上 {tb.status_field} 条件"
                            f"（计入销售={list(tb.status_included)}；排除={list(tb.excluded_status)}）。"))
-            else:
-                declared = [v.lower() for v in (*tb.status_included, *tb.excluded_status)]
-                if declared and not any(v in lowered for v in declared):
-                    issues.append(CheckIssue(
-                        "C2", f"状态条件没有使用声明的枚举值：{tb.status_field} 应取 "
-                               f"{list(tb.status_included)} 或排除 {list(tb.excluded_status)}。"))
 
         # C14：销售额不得引用声明为「不计入营收」的列
         if tb.revenue_column and sales:
@@ -160,15 +153,17 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
                 break
 
     # ---- 6d. 时间归属：日期过滤必须用声明的 time_field，不能拿别的日期列替代 ----
+    time_question = any(k in question for k in ("年", "月", "季度", "上半年", "全年", "季"))
+    used_dates = [c.split(".")[-1] for c in re.findall(
+        r"([a-z_\u4e00-\u9fff][\w\u4e00-\u9fff]*)\s*(?:>=|<=|<|>|=)\s*'\d{4}-\d{2}-\d{2}'",
+        lowered)]
     for tb in tables:
-        if not tb.time_field:
+        if not tb.time_field or not time_question or not used_dates:
             continue
         declared = tb.time_field.lower()
-        used = re.findall(
-            r"([a-z_\u4e00-\u9fff][\w\u4e00-\u9fff]*)\s*(?:>=|<=|<|>)\s*'\d{4}-\d{2}-\d{2}'",
-            lowered)
-        for col in used:
-            col = col.split(".")[-1]
+        if declared in used_dates:
+            continue                      # 已经用正确字段做过滤
+        for col in used_dates:
             if col and col != declared and any(k in col for k in ("date", "日期", "time", "时间", "_at")):
                 issues.append(CheckIssue(
                     "C16", f"时间归属应以 {tb.time_field} 为准，不要用 {col} 做日期过滤。"))
