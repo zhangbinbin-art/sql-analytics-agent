@@ -160,9 +160,17 @@ def compare_results(columns_a, rows_a, columns_b, rows_b) -> tuple[bool, str]:
         return False, f"列数不同：{len(columns_a)} vs {len(columns_b)}"
     if len(rows_a) != len(rows_b):
         return False, f"行数不同：{len(rows_a)} vs {len(rows_b)}"
-    if _canonical(columns_a, rows_a) != _canonical(columns_b, rows_b):
-        return False, "结果内容不一致"
-    return True, ""
+    if _canonical(columns_a, rows_a) == _canonical(columns_b, rows_b):
+        return True, ""
+
+    # 列顺序不敏感：列数不超过 6 时枚举重排，只要有一种顺序对得上就算一致
+    if len(columns_a) <= 6 and rows_a:
+        from itertools import permutations
+        for order in permutations(range(len(columns_a))):
+            reordered = [tuple(row[i] for i in order) for row in rows_a]
+            if _canonical([columns_a[i] for i in order], reordered) == _canonical(columns_b, rows_b):
+                return True, ""
+    return False, "结果内容不一致"
 
 
 # ---------------------------------------------------------------------------

@@ -373,6 +373,8 @@ def main() -> int:
 
     payload = {
         "database": DB_NAME,
+        "data_start": "2025-01-01",
+        "data_end": "2026-11-27",
         "rules": RULES,
         "checks": CHECKS,
         "tables": out_tables,

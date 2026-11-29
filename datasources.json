@@ -7,7 +7,7 @@
   },
   "shop_q3": {
     "label": "网店销售数据集 2026Q3",
-    "db": "data/imports/网店销售数据集_2026Q3.db",
+    "db": "data/imports/shop_q3.db",
     "metadata": "datasets/shop_q3/metadata.json"
   }
 }

@@ -18,6 +18,8 @@ from datetime import date, timedelta
 from .schema import Catalog
 
 SALES_KEYWORDS = ("gmv", "销售额", "成交额", "营业额", "营收", "销售", "客单价", "人均消费", "arpu")
+# 折扣率场景本来就该用优惠前金额，不能按「销售额」口径拦
+DISCOUNT_KEYWORDS = ("折扣率", "折扣力度", "优惠率", "折扣比例", "让利")
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,9 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
                 "C2", f"销售类查询缺少状态过滤，默认口径是 {status_filter}。"))
 
     # ---- 3. 金额列：由 metadata 指定，禁止用别的列冒充 ----
-    if sales and sales_column:
+    # 折扣率问题例外：算折扣率本来就该用优惠前金额 amount
+    discount_question = any(word in question for word in DISCOUNT_KEYWORDS)
+    if sales and sales_column and not discount_question:
         for column in forbidden:
             pattern = rf"sum\s*\(\s*(?:[a-z_]+\.)?{re.escape(column)}\b"
             if re.search(pattern, lowered):

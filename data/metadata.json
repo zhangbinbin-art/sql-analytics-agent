@@ -1,5 +1,7 @@
 {
   "database": "跨境电商运营分析库（5 个站点 / 多币种 / 2025-01-01 ~ 2026-11-27）",
+  "data_start": "2025-01-01",
+  "data_end": "2026-11-27",
   "rules": [
     "所有订单类指标（GMV、订单量、客单价、销量、转化率、复购率）默认排除 status = 'cancelled' 的订单。",
     "销售额类指标一律汇总 order_amount（商品实付、不含运费）；pay_amount 含运费且只统计成功支付，口径不同，仅用于支付类指标。",
@@ -10,7 +12,8 @@
     "时间范围一律左闭右开：>= 起始日 AND < 次月 1 日；不要用 <= 月末日，也不要用 BETWEEN。",
     "金额一律是站点原币（USD/EUR/JPY/GBP），跨站点汇总或比较必须先乘 fx_rate_to_usd 折算成美元。",
     "fact_order.order_amount 已是明细汇总的冗余字段，用它算金额就不要再 join fact_order_item 求和，否则会翻倍。",
-    "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。"
+    "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。",
+    "join 明细表或退款表后汇总订单金额时，必须先在子查询里按 order_id 聚合去重，否则一单多行会把金额重复累加（行放大）。"
   ],
   "checks": {
     "sales_amount_column": "order_amount",

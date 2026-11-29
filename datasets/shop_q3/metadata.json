@@ -1,17 +1,19 @@
 {
-  "database": "网店销售数据集 2026Q3（1333 行明细 / 900 单 / 320 用户）",
+  "database": "网店销售数据集 2026Q3（英文表名版）",
   "rules": [
     "GMV / 销售额 / 客单价 / ARPU 一律用 pay_amount（实付金额），条件 status <> 'cancelled'。",
     "amount 是优惠前金额（quantity × unit_price），禁止用于任何销售额统计，只可用于计算折扣率。",
-    "订单数用 count(distinct order_id)；订单明细表一行一个商品，count(*) 会重复计数。",
+    "订单数用 count(distinct order_id)；orders表一行一个商品，count(*) 会重复计数。",
     "客单价 = SUM(pay_amount) / COUNT(DISTINCT order_id)；人均消费 ARPU = SUM(pay_amount) / COUNT(DISTINCT user_id)。",
     "退款率 = SUM(refund_amount) / SUM(pay_amount)，分母是含退款单的 GMV；refunded 订单算销售，不剔除。",
-    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日。"
+    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日。",
+    "按月展示时字段值统一用 YYYY-MM 格式（如 2026-07），不要只给两位月份。",
+    "join 明细表或退款表后汇总订单金额时，必须先在子查询里按 order_id 聚合去重，否则一单多行会把金额重复累加（行放大）。"
   ],
   "tables": {
-    "订单明细": {
-      "name": "订单明细",
-      "comment": "订单明细事实表，1333 行，一行一个商品；900 单、320 用户",
+    "orders": {
+      "name": "orders",
+      "comment": "orders事实表，1333 行，一行一个商品；900 单、320 用户",
       "synonyms": [],
       "related": [],
       "columns": [
@@ -102,8 +104,8 @@
         }
       ]
     },
-    "商品维表": {
-      "name": "商品维表",
+    "products": {
+      "name": "products",
       "comment": "商品维度表，36 个 SKU，6 个品类",
       "synonyms": [],
       "related": [],
@@ -155,8 +157,8 @@
         }
       ]
     },
-    "用户维表": {
-      "name": "用户维表",
+    "users": {
+      "name": "users",
       "comment": "用户维度表，320 人",
       "synonyms": [],
       "related": [],
@@ -188,8 +190,8 @@
         }
       ]
     },
-    "退款记录": {
-      "name": "退款记录",
+    "refunds": {
+      "name": "refunds",
       "comment": "退款事实表，86 条",
       "synonyms": [],
       "related": [],
@@ -244,7 +246,7 @@
       "definition": "sum(pay_amount) where status <> 'cancelled'",
       "ambiguous": false,
       "tables": [
-        "订单明细"
+        "orders"
       ]
     },
     {
@@ -257,7 +259,7 @@
       "definition": "count(distinct order_id) where status <> 'cancelled'",
       "ambiguous": false,
       "tables": [
-        "订单明细"
+        "orders"
       ]
     },
     {
@@ -269,7 +271,7 @@
       "definition": "sum(pay_amount) / count(distinct order_id)",
       "ambiguous": false,
       "tables": [
-        "订单明细"
+        "orders"
       ]
     },
     {
@@ -282,7 +284,7 @@
       "definition": "sum(pay_amount) / count(distinct user_id)",
       "ambiguous": false,
       "tables": [
-        "订单明细"
+        "orders"
       ]
     },
     {
@@ -293,8 +295,8 @@
       "definition": "sum(refund_amount) / sum(pay_amount)",
       "ambiguous": false,
       "tables": [
-        "退款记录",
-        "订单明细"
+        "refunds",
+        "orders"
       ]
     }
   ],
@@ -302,7 +304,7 @@
     {
       "type": "join",
       "question": "2026 年第三季度各渠道的 GMV 是多少？",
-      "sql": "SELECT channel, ROUND(SUM(pay_amount), 2) AS gmv FROM 订单明细 WHERE status <> 'cancelled' GROUP BY channel ORDER BY gmv DESC"
+      "sql": "SELECT channel, ROUND(SUM(pay_amount), 2) AS gmv FROM orders WHERE status <> 'cancelled' GROUP BY channel ORDER BY gmv DESC"
     }
   ],
   "checks": {
@@ -310,7 +312,9 @@
     "forbidden_sales_columns": [
       "amount"
     ],
-    "order_table": "订单明细",
+    "order_table": "orders",
     "status_filter": "status <> 'cancelled'"
-  }
+  },
+  "data_start": "2026-07-01",
+  "data_end": "2026-09-30"
 }

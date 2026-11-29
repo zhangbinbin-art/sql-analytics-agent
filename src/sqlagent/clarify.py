@@ -82,8 +82,11 @@ def detect(question: str, catalog: Catalog) -> Clarification | None:
     hit = _metrics_in(q, catalog)
 
     # ---- 规则 1：退款率口径（仅在整句只问退款率时才问；已有多指标时按文档默认走）----
-    names = {m.name for m in hit}
-    if names == {"退款率"} and not _has_any(q, _REFUND_QUALIFIERS):
+    # 只有当 metadata 明确标注「退款率」有歧义时才追问；
+    # 已经写死金额口径的库（如 shop_q3）不该再问
+    refund_metric = next((m for m in hit if m.name == "退款率"), None)
+    if (refund_metric is not None and refund_metric.ambiguous
+            and len(hit) == 1 and not _has_any(q, _REFUND_QUALIFIERS)):
         return Clarification(
             topic="metric",
             question="「退款率」有两种常见口径，结果差别不小，你要哪一种？",
@@ -105,13 +108,14 @@ def detect(question: str, catalog: Catalog) -> Clarification | None:
             ],
         )
 
+    data_end = getattr(catalog, "data_end", "") or DATA_END
     # ---- 规则 2：时间边界不清（本月撞上数据截止日）----
     if _has_any(q, _TIME_MONTH_TOKENS) and not re.search(r"20\d{2}", q):
         return Clarification(
             topic="time",
-            question=f"数据只到 {DATA_END}，「本月」按哪天算？",
+            question=f"数据只到 {data_end}，「本月」按哪天算？",
             options=[
-                Option(f"截至 {DATA_END}（当月部分数据）", f"（统计区间 {DATA_START[:8]}01 至 {DATA_END}）"),
+                Option(f"截至 {data_end}（当月部分数据）", f"（统计区间起至 {data_end}）"),
                 Option("上一个完整月（2026 年 10 月）", "（统计 2026 年 10 月整月）"),
             ],
         )
