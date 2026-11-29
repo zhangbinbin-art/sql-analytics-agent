@@ -227,6 +227,8 @@ class SqlAgent:
                     answer.error = str(exc)
                     return self._finish(answer, started)
                 answer.sql = sql
+                if tracer:
+                    tracer.log("sql", sql=sql[:800])
 
                 # ---- 静态校验 ----
                 issue = validate(sql, conn)

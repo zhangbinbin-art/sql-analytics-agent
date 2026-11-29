@@ -142,6 +142,89 @@ def _check(cfg) -> int:
     return 0
 
 
+def _list_traces(limit: int = 10) -> int:
+    from .agent import TRACE_DIR
+    files = sorted(TRACE_DIR.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
+    if not files:
+        print("还没有 trace 记录。先跑一次：python run.py \"各站点 GMV 是多少\"")
+        return 1
+    print("\n最近的 trace：")
+    for path in files:
+        question = ""
+        try:
+            first = path.read_text(encoding="utf-8").splitlines()[0]
+            question = json.loads(first).get("question", "")
+        except Exception:
+            pass
+        print(f"  {path.stem}  {question[:40]}")
+    print(f"\n回放：python run.py --replay {files[0].stem}")
+    return 0
+
+
+def _replay(trace_id: str) -> int:
+    """把一次运行的关键步骤按时间顺序重新打出来。"""
+    from .agent import TRACE_DIR
+
+    path = TRACE_DIR / f"{trace_id}.jsonl"
+    if not path.exists():
+        matches = list(TRACE_DIR.glob(f"*{trace_id}*.jsonl"))
+        if not matches:
+            print(f"找不到 trace：{trace_id}")
+            return _list_traces()
+        path = matches[0]
+
+    events = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line:
+            try:
+                events.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+
+    print(f"\n回放 {path.stem}")
+    print("=" * 60)
+    for event in events:
+        step = event.get("step")
+        t = event.get("t", 0)
+        if step == "start":
+            print(f"[{t:>6.2f}s] 问题：{event.get('question', '')}")
+        elif step == "guard":
+            print(f"[{t:>6.2f}s] 写操作闸门：拦截（未调用模型）")
+        elif step == "clarify":
+            print(f"[{t:>6.2f}s] 澄清：{event.get('topic')} → {event.get('options')}")
+        elif step == "cache_hit":
+            print(f"[{t:>6.2f}s] 缓存命中，复用 SQL")
+        elif step == "retrieve":
+            tables = "、".join(f"{n}({s:.1f})" for n, s in event.get("tables", []))
+            print(f"[{t:>6.2f}s] 召回：{tables}")
+            if event.get("metrics"):
+                print(f"           命中指标：{'、'.join(event['metrics'])}")
+        elif step == "generate":
+            print(f"[{t:>6.2f}s] 第 {event.get('attempt')} 轮生成…")
+        elif step == "sql":
+            print(f"[{t:>6.2f}s] SQL：")
+            for line in str(event.get("sql", "")).splitlines():
+                print("           " + line)
+        elif step == "validate_fail":
+            print(f"[{t:>6.2f}s] 校验失败 [{event.get('code')}] {event.get('message', '')[:80]}")
+        elif step == "consistency":
+            print(f"[{t:>6.2f}s] 口径自检命中：{event.get('issues')}")
+        elif step == "execute":
+            print(f"[{t:>6.2f}s] 执行：{event.get('rows')} 行，{event.get('ms')}ms"
+                  + ("（已截断）" if event.get("truncated") else ""))
+        elif step == "execute_fail":
+            print(f"[{t:>6.2f}s] 执行失败：{event.get('message', '')[:80]}")
+        elif step == "extract_fail":
+            print(f"[{t:>6.2f}s] 模型没给 SQL：{event.get('message', '')[:60]}")
+        elif step == "unsupported":
+            print(f"[{t:>6.2f}s] 明确拒答")
+        elif step == "end":
+            print(f"[{t:>6.2f}s] 结束（{event.get('status')}），总计 {event.get('total_ms')}ms")
+    print("=" * 60)
+    return 0
+
+
 def _chat(agent) -> int:
     print("\n多轮模式：输入问题回车，exit 退出。可以直接追问「那去年呢」「只看美国站」。\n")
     history: list[dict] = []
@@ -195,11 +278,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-trace", action="store_true", help="不写 trace 文件")
     parser.add_argument("--chat", action="store_true", help="多轮模式：记住上一轮，支持「那去年呢」这类追问")
     parser.add_argument("--no-cache", action="store_true", help="关闭语义缓存")
+    parser.add_argument("--replay", metavar="TRACE_ID", default=None,
+                        help="回放一次运行：python run.py --replay 20261129-141158-8b447d")
+    parser.add_argument("--list-traces", action="store_true", help="列出最近的 trace")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
     args = parser.parse_args(argv)
 
     if args.import_path:
         return _import(args.import_path, args.source, args.table_prefix)
+    if args.replay:
+        return _replay(args.replay)
+    if args.list_traces:
+        return _list_traces()
 
     try:
         cfg = load_config(mock=True if args.mock else None, db_path=args.db,

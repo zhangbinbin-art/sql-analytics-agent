@@ -96,6 +96,14 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
     if "退款率" in question and "金额" in question and "refund_amount" not in lowered:
         issues.append(CheckIssue("C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))
 
+    # ---- 6c. 汇率：折算用订单上的冗余汇率，不要 join 汇率表重算 ----
+    if (re.search(r"\bdim_fx_rate\b", lowered)
+            and re.search(r"\b(fact_order|orders)\b", lowered)
+            and re.search(r"sum\s*\(", lowered)):
+        issues.append(CheckIssue(
+            "C12", "金额折算请直接用订单上的 fx_rate_to_usd；"
+                   "不要 join dim_fx_rate 重算，两者数值可能不一致。"))
+
     # ---- 6b. 履约时长：必须是 签收-下单，不能用 ship→delivered 的 delivery_days ----
     keywords = tuple(config.get("fulfillment_keywords") or ())
     forbidden_cols = tuple(config.get("fulfillment_forbidden") or ())
