@@ -110,6 +110,27 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, b"not found", "text/plain; charset=utf-8")
 
+    def _switch(self) -> None:
+        """显式切换数据源；名字不存在就报错，不静默回落。"""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            source = str(payload.get("source") or "").strip()
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        if not source:
+            self._json(400, {"ok": False, "error": "缺少 source"})
+            return
+        try:
+            cfg = load_config(source=source)
+            Handler.agent = _build_agent(cfg)
+        except Exception as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+        self._json(200, {"ok": True, "source": source,
+                         "rules": list(Handler.agent.catalog.rules)})
+
     def _import(self) -> None:
         """接收前端上传的表格（base64），导入后自动切换到新数据源。"""
         from .importer import import_file
@@ -149,10 +170,20 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": str(exc)})
             return
 
+        rules = list(Handler.agent.catalog.rules) if Handler.agent else []
+        warning = ""
+        if not result.reused and not rules:
+            warning = ("这个数据源还没有业务口径（rules 为空），模型只能靠列名猜。"
+                       "同一个问题可能与标准答案有差异，请到元数据里补规则。")
+        elif result.reused:
+            warning = f"检测到同一份文件已导入过，复用已有数据源（{result.rules_count} 条口径规则）。"
         self._json(200, {
             "ok": True,
             "source": result.source,
             "rows": result.rows,
+            "reused": result.reused,
+            "rules": rules,
+            "warning": warning,
             "tables": [t["name"] for t in result.tables],
             "columns": {t["name"]: [c["name"] for c in t["columns"]] for t in result.tables},
         })
@@ -189,6 +220,9 @@ class Handler(BaseHTTPRequestHandler):
             pass                                        # 用户提前关页面，正常现象
 
     def do_POST(self) -> None:
+        if self.path == "/api/switch":
+            self._switch()
+            return
         if self.path == "/api/import":
             self._import()
             return

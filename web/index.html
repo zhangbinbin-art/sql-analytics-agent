@@ -126,6 +126,12 @@
   }
   .opt:hover{background:#e0eaff}
   footer{margin-top:36px;font-size:12px;color:#9ca3af;text-align:center}
+  .src-box { display: flex; align-items: center; gap: 8px; }
+  .src-box label { font-size: 12px; opacity: .7; }
+  .src-box select {
+    background: #1b2130; color: #e6ebf5; border: 1px solid #2c3548;
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; max-width: 260px;
+  }
 </style>
 </head>
 <body>
@@ -135,7 +141,11 @@
       <h1>Text-to-SQL 数据分析 Agent</h1>
       <p class="sub">跨境电商运营库 · 12 张表 · 23,253 条订单 · 2025-01 ~ 2026-11</p>
     </div>
-    <span class="badge" id="badge">连接中…</span>
+    <div class="src-box">
+      <label for="source">数据源</label>
+      <select id="source"></select>
+      <span class="badge" id="badge">连接中…</span>
+    </div>
   </header>
 
   <details class="rules" id="upload">
@@ -529,6 +539,7 @@ async function uploadFile(file){
 function refreshMeta(){
   fetch("/api/health").then(r => r.json()).then(d => {
     $("badge").textContent = "模型 " + (d.model || "-") + (d.source ? " · " + d.source : "");
+    loadSources(d.source);
     const body = $("rules-body");
     if (d.rules && d.rules.length) {
       body.innerHTML = d.rules.map(r => `<li>${esc(r)}</li>`).join("");
@@ -549,6 +560,46 @@ refreshMeta();
 // 支持 /?q=问题 直接带问题打开，便于分享和截图
 const initial = new URLSearchParams(location.search).get("q");
 if (initial) { $("q").value = initial; ask(); }
+
+  async function loadSources(current) {
+    try {
+      const res = await fetch("/api/sources");
+      const data = await res.json();
+      const sel = $("source");
+      sel.innerHTML = "";
+      for (const [key, info] of Object.entries(data.sources || {})) {
+        const opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = info.label ? info.label + "（" + key + "）" : key;
+        if (key === (current || data.current)) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    loadSources();
+    $("source").addEventListener("change", async (ev) => {
+      const source = ev.target.value;
+      const res = await fetch("/api/switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({ source }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        alert("切换失败：" + (data.error || "未知错误"));
+        loadSources();
+        return;
+      }
+      const badge = $("badge");
+      if (badge) badge.textContent = "模型 deepseek-flash · " + data.source +
+        "（" + (data.rules ? data.rules.length : 0) + " 条口径）";
+      if (!data.rules || !data.rules.length) {
+        console.warn("该数据源没有口径规则，答案可能与标准答案不一致");
+      }
+    });
+  });
 </script>
 </body>
 </html>
