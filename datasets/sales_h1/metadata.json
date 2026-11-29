@@ -1,0 +1,160 @@
+{
+  "database": "销售明细 2026 上半年（340 行 / 215 单）",
+  "rules": [
+    "销售额 = SUM(实付金额)，排除状态为「已取消」的订单。",
+    "「金额」是优惠前金额，禁止用于销售额；只有折扣率场景才允许用它。",
+    "订单数 = COUNT(DISTINCT 订单号)；明细表一单多行，count(*) 会重复计数。",
+    "客单价 = SUM(实付金额) / COUNT(DISTINCT 订单号)。",
+    "退款金额 = 状态为「已退款」的实付金额合计；退款率 = 退款金额 / 销售额（分母含已退款订单）。",
+    "折扣率 = SUM(折扣金额) / SUM(金额)，同样排除已取消订单，输出百分比保留 2 位。",
+    "月份展示统一用 YYYY-MM 格式。",
+    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日。",
+    "排名类问题返回全部结果；只有题面明确写「Top N / 前 N」时才 LIMIT。"
+  ],
+  "tables": {
+    "销售明细": {
+      "name": "销售明细",
+      "comment": "由 销售明细_2026上半年_可上传.xlsx 导入",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "订单号",
+          "type": "TEXT",
+          "comment": "订单号；明细表一单多行，订单数要 count(distinct 订单号)"
+        },
+        {
+          "name": "下单日期",
+          "type": "TEXT",
+          "comment": "下单日期，文本格式 YYYY-MM-DD"
+        },
+        {
+          "name": "门店",
+          "type": "TEXT",
+          "comment": "门店名称"
+        },
+        {
+          "name": "渠道",
+          "type": "TEXT",
+          "comment": "销售渠道：线下门店/天猫/抖音/小程序"
+        },
+        {
+          "name": "商品名称",
+          "type": "TEXT",
+          "comment": "商品名称"
+        },
+        {
+          "name": "品类",
+          "type": "TEXT",
+          "comment": "商品品类"
+        },
+        {
+          "name": "会员类型",
+          "type": "TEXT",
+          "comment": "会员类型：普通会员/银卡会员/金卡会员"
+        },
+        {
+          "name": "数量",
+          "type": "INTEGER",
+          "comment": "购买件数"
+        },
+        {
+          "name": "单价",
+          "type": "INTEGER",
+          "comment": "单价"
+        },
+        {
+          "name": "金额",
+          "type": "INTEGER",
+          "comment": "优惠前金额（数量×单价）。禁止用于销售额，仅折扣率可用"
+        },
+        {
+          "name": "折扣金额",
+          "type": "REAL",
+          "comment": "折扣金额"
+        },
+        {
+          "name": "实付金额",
+          "type": "REAL",
+          "comment": "实付金额。销售额/客单价/退款额一律用它"
+        },
+        {
+          "name": "状态",
+          "type": "TEXT",
+          "comment": "订单状态：已完成/已退款/已取消。销售类指标排除已取消"
+        },
+        {
+          "name": "销售员",
+          "type": "TEXT",
+          "comment": "销售员"
+        }
+      ]
+    }
+  },
+  "metrics": [
+    {
+      "name": "销售额",
+      "aliases": [
+        "销售额",
+        "GMV",
+        "营业收入"
+      ],
+      "definition": "sum(实付金额) where 状态 <> '已取消'",
+      "ambiguous": false,
+      "tables": [
+        "销售明细"
+      ]
+    },
+    {
+      "name": "客单价",
+      "aliases": [
+        "客单价",
+        "AOV"
+      ],
+      "definition": "sum(实付金额)/count(distinct 订单号)",
+      "ambiguous": false,
+      "tables": [
+        "销售明细"
+      ]
+    },
+    {
+      "name": "退款率",
+      "aliases": [
+        "退款率"
+      ],
+      "definition": "sum(实付金额 where 状态='已退款')/sum(实付金额 where 状态<>'已取消')",
+      "ambiguous": false,
+      "tables": [
+        "销售明细"
+      ]
+    },
+    {
+      "name": "折扣率",
+      "aliases": [
+        "折扣率"
+      ],
+      "definition": "sum(折扣金额)/sum(金额) where 状态 <> '已取消'",
+      "ambiguous": false,
+      "tables": [
+        "销售明细"
+      ]
+    }
+  ],
+  "few_shots": [
+    {
+      "type": "join",
+      "question": "各门店的销售额是多少？",
+      "sql": "SELECT 门店, ROUND(SUM(实付金额),2) AS 销售额 FROM 销售明细 WHERE 状态 <> '已取消' GROUP BY 门店 ORDER BY 销售额 DESC"
+    }
+  ],
+  "data_start": "2026-01-01",
+  "data_end": "2026-06-30",
+  "checks": {
+    "sales_amount_column": "实付金额",
+    "forbidden_sales_columns": [
+      "金额"
+    ],
+    "order_table": "销售明细",
+    "status_filter": "状态 <> '已取消'"
+  }
+}
