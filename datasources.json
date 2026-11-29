@@ -4,5 +4,15 @@
     "db": "data/ecom.db",
     "metadata": "data/metadata.json",
     "default": true
+  },
+  "新建_Microsoft_Excel_工作表": {
+    "label": "新建 Microsoft Excel 工作表",
+    "db": "data/imports/新建_Microsoft_Excel_工作表.db",
+    "metadata": "data/imports/新建_Microsoft_Excel_工作表-metadata.json"
+  },
+  "网店销售数据集_2026Q3": {
+    "label": "网店销售数据集_2026Q3",
+    "db": "data/imports/网店销售数据集_2026Q3.db",
+    "metadata": "data/imports/网店销售数据集_2026Q3-metadata.json"
   }
 }

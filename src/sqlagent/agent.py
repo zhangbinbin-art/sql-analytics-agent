@@ -19,6 +19,10 @@ from .advice import diagnose_empty
 from .chart import recommend as recommend_chart
 from .clarify import Clarification, detect as detect_clarification
 from .config import ROOT, Config
+from .consistency import check as check_consistency
+from .consistency import feedback as consistency_feedback
+from .guard import REFUSAL as WRITE_REFUSAL
+from .guard import is_write_request
 from .execute import QueryResult, connect_ro, run
 from .llm import extract_sql, make_llm
 from .prompt import (SUMMARY_PROMPT, build_repair_prompt, build_summary_prompt,
@@ -53,6 +57,7 @@ class Answer:
     chart: dict | None = None
     advice: list[str] = field(default_factory=list)
     cached: bool = False
+    consistency: list[str] = field(default_factory=list)
 
 
 class SqlAgent:
@@ -107,6 +112,14 @@ class SqlAgent:
              emit=None) -> Answer:
         started = time.perf_counter()
         answer = Answer(question=question, llm=self.llm.name)
+
+        # 写操作意图：确定性拦截，不交给模型判断
+        if is_write_request(question):
+            answer.unsupported = True
+            answer.summary = WRITE_REFUSAL
+            if tracer:
+                tracer.log("guard", reason="write_intent")
+            return self._finish(answer, started)
 
         # 先问清楚再动手：口径/时间/维度不清时，直接生成 SQL 只会得到一个"看起来对"的错答案
         if self.cfg.clarify:
@@ -198,6 +211,19 @@ class SqlAgent:
                 try:
                     sql = extract_sql(raw)
                 except ValueError as exc:
+                    # 模型有时不写 SQL 而是反问口径。这属于可修复的偏差：让它按默认口径直接生成。
+                    answer.failures.append(
+                        {"attempt": attempt, "code": "E5", "message": str(exc)[:120]})
+                    if tracer:
+                        tracer.log("extract_fail", attempt=attempt, message=str(exc)[:200])
+                    if attempt <= self.cfg.max_rounds:
+                        prompt = build_repair_prompt(
+                            question, raw.strip()[:800],
+                            "上一次输出没有包含 SQL，而是用文字反问或解释。"
+                            "请按数据库里已写明的默认口径直接生成可执行 SQL，不要反问用户；"
+                            "只有确实缺少必要数据时才输出一行 NOT_SUPPORTED: <缺什么>。",
+                            self.catalog, tables)
+                        continue
                     answer.error = str(exc)
                     return self._finish(answer, started)
                 answer.sql = sql
@@ -215,6 +241,22 @@ class SqlAgent:
                         repair.build_feedback(issue.code, issue.message, self.catalog, tables),
                         self.catalog, tables)
                     continue
+
+                # ---- 口径自检：能跑不等于口径对 ----
+                problems = check_consistency(sql, question, self.catalog)
+                if problems:
+                    answer.consistency = [str(p) for p in problems]
+                    if tracer:
+                        tracer.log("consistency", attempt=attempt,
+                                   issues=[str(p) for p in problems])
+                    if attempt <= self.cfg.max_rounds:
+                        answer.failures.append(
+                            {"attempt": attempt, "code": problems[0].code,
+                             "message": problems[0].message})
+                        prompt = build_repair_prompt(
+                            question, sql, consistency_feedback(problems),
+                            self.catalog, tables)
+                        continue
 
                 # ---- 执行 ----
                 try:

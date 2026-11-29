@@ -229,6 +229,36 @@ def test_import(cfg, catalog, index) -> None:
         path.unlink(missing_ok=True)
 
 
+def test_consistency(cfg, catalog, index) -> None:
+    print("\n8. 口径自检")
+    from sqlagent.consistency import check as check_consistency
+
+    good = ("SELECT ROUND(SUM(order_amount * fx_rate_to_usd), 2) FROM fact_order "
+            "WHERE status <> 'cancelled'")
+    check("正确的销售额 SQL 通过", check_consistency(good, "2026 年 GMV 是多少？", catalog) == [])
+
+    bad_status = ("SELECT SUM(order_amount) FROM fact_order WHERE status = 'paid'")
+    codes = [i.code for i in check_consistency(bad_status, "2026 年 GMV 是多少？", catalog)]
+    check("status='paid' 被拦", "C1" in codes, str(codes))
+
+    bad_col = ("SELECT SUM(pay_amount) FROM fact_order WHERE status <> 'cancelled'")
+    codes = [i.code for i in check_consistency(bad_col, "2026 年 GMV 是多少？", catalog)]
+    check("pay_amount 当销售额被拦", "C3" in codes, str(codes))
+
+    no_status = "SELECT SUM(order_amount) FROM fact_order"
+    codes = [i.code for i in check_consistency(no_status, "2026 年 GMV 是多少？", catalog)]
+    check("缺状态过滤被拦", "C2" in codes, str(codes))
+
+    wrong_aov = ("SELECT SUM(order_amount) / COUNT(DISTINCT customer_id) FROM fact_order "
+                 "WHERE status <> 'cancelled'")
+    codes = [i.code for i in check_consistency(wrong_aov, "客单价是多少？", catalog)]
+    check("客单价用客户数当分母被拦", "C7" in codes, str(codes))
+
+    payment_q = "各支付方式成功支付的平均金额是多少？"
+    payment_sql = "SELECT pay_method, AVG(pay_amount) FROM fact_payment GROUP BY pay_method"
+    check("支付类问题不误伤", check_consistency(payment_sql, payment_q, catalog) == [])
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -248,6 +278,7 @@ def main() -> int:
     test_repair(cfg, catalog, index)
     test_clarify(cfg, catalog, index)
     test_import(cfg, catalog, index)
+    test_consistency(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:
