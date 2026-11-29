@@ -1,0 +1,217 @@
+{
+  "source": "shop_q3",
+  "total": 23,
+  "passed": 23,
+  "rows_pass": 20,
+  "behavior_pass": 3,
+  "failure_reasons": {},
+  "details": [
+    {
+      "id": "Q1",
+      "question": "2026 Q3 的总 GMV 是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT ROUND(SUM(pay_amount), 2) AS gmv\nFROM orders\nWHERE status <> 'cancelled'\n  AND order_date >= '2026-07-01'\n  AND order_date < '2026-10-01'",
+      "attempts": 1
+    },
+    {
+      "id": "Q2",
+      "question": "各渠道的销售额和占比分别是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT\n    channel,\n    ROUND(SUM(pay_amount), 2) AS gmv,\n    ROUND(SUM(pay_amount) * 100.0 / (SELECT SUM(pay_amount) FROM orders WHERE status <> 'cancelled'), 2) AS gmv_share\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY channel\nORDER BY gmv DESC, channel",
+      "attempts": 1
+    },
+    {
+      "id": "Q3",
+      "question": "Q3 每个月的 GMV 是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT strftime('%Y-%m', order_date) AS month, ROUND(SUM(pay_amount), 2) AS gmv\nFROM orders\nWHERE status <> 'cancelled'\n  AND order_date >= '2026-07-01' AND order_date < '2026-10-01'\nGROUP BY month\nORDER BY month",
+      "attempts": 1
+    },
+    {
+      "id": "Q4",
+      "question": "客单价是多少？人均消费（ARPU）是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT\n  ROUND(SUM(pay_amount) / COUNT(DISTINCT order_id), 2) AS avg_order_value,\n  ROUND(SUM(pay_amount) / COUNT(DISTINCT user_id), 2) AS arpu\nFROM orders\nWHERE status <> 'cancelled'",
+      "attempts": 3
+    },
+    {
+      "id": "Q5",
+      "question": "各站点的 GMV 和订单数分别是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT station, ROUND(SUM(pay_amount), 2) AS gmv, COUNT(DISTINCT order_id) AS order_count\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY station\nORDER BY gmv DESC, station ASC",
+      "attempts": 1
+    },
+    {
+      "id": "Q6",
+      "question": "销量最高的 10 个 SKU 是哪些？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT sku_id,\n       product_name,\n       SUM(quantity) AS sales_qty\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY sku_id, product_name\nORDER BY sales_qty DESC, sku_id ASC\nLIMIT 10",
+      "attempts": 1
+    },
+    {
+      "id": "Q7",
+      "question": "各品类的销量和 GMV 是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT\n    category,\n    SUM(quantity) AS sales_volume,\n    ROUND(SUM(pay_amount), 2) AS gmv\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY category\nORDER BY gmv DESC, category",
+      "attempts": 1
+    },
+    {
+      "id": "Q8",
+      "question": "Q3 的退款率是多少？退款总金额多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT\n  ROUND(\n    SUM(r.refund_amount) * 100.0 /\n    (SELECT SUM(o.pay_amount)\n     FROM orders o\n     WHERE o.status <> 'cancelled'\n       AND o.order_date >= '2026-07-01'\n       AND o.order_date < '2026-10-01'),\n    2\n  ) AS refund_rate,\n  ROUND(SUM(r.refund_amount), 2) AS refund_amount\nFROM refunds r\nWHERE r.refund_date >= '2026-07-01'\n  AND r.refund_date < '2026-10-01'",
+      "attempts": 1
+    },
+    {
+      "id": "Q9",
+      "question": "退款原因分布如何（笔数和金额）？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT reason,\n       COUNT(DISTINCT refund_id) AS refund_count,\n       ROUND(SUM(refund_amount), 2) AS refund_amount\nFROM refunds\nGROUP BY reason\nORDER BY refund_amount DESC, reason ASC",
+      "attempts": 1
+    },
+    {
+      "id": "Q10",
+      "question": "各会员等级的客单价是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT member_level,\n       ROUND(SUM(pay_amount) / COUNT(DISTINCT order_id), 2) AS aov\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY member_level\nORDER BY aov DESC, member_level ASC",
+      "attempts": 1
+    },
+    {
+      "id": "Q11",
+      "question": "各渠道的退款率分别是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "WITH ord AS (\n    SELECT\n        order_id,\n        channel,\n        SUM(CASE WHEN status <> 'cancelled' THEN pay_amount ELSE 0 END) AS gmv\n    FROM orders\n    GROUP BY order_id, channel\n),\nref AS (\n    SELECT order_id, SUM(refund_amount) AS refund_amount\n    FROM refunds\n    GROUP BY order_id\n)\nSELECT\n    ord.channel,\n    ROUND(SUM(COALESCE(ref.refund_amount, 0)) * 100.0 / SUM(ord.gmv), 2) AS refund_rate\nFROM ord\nLEFT JOIN ref ON ord.order_id = ref.order_id\nGROUP BY ord.channel\nORDER BY refund_rate DESC, ord.channel",
+      "attempts": 1
+    },
+    {
+      "id": "Q12",
+      "question": "8月相比7月的 GMV 环比增长率是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "WITH monthly AS (\n    SELECT substr(order_date, 1, 7) AS ym,\n           SUM(pay_amount) AS gmv\n    FROM orders\n    WHERE status <> 'cancelled'\n      AND order_date >= '2026-07-01'\n      AND order_date < '2026-09-01'\n    GROUP BY substr(order_date, 1, 7)\n)\nSELECT ROUND(\n         (SUM(CASE WHEN ym = '2026-08' THEN gmv END) - SUM(CASE WHEN ym = '2026-07' THEN gmv END))\n         * 100.0 / SUM(CASE WHEN ym = '2026-07' THEN gmv END), 2\n       ) AS mom_growth_rate\nFROM monthly",
+      "attempts": 1
+    },
+    {
+      "id": "Q13",
+      "question": "平均每单购买多少件商品（连带率）？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT ROUND(1.0 * SUM(quantity) / COUNT(DISTINCT order_id), 2) AS items_per_order\nFROM orders\nWHERE status <> 'cancelled'",
+      "attempts": 1
+    },
+    {
+      "id": "Q14",
+      "question": "各支付方式的订单数和 GMV 是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT payment_method,\n       COUNT(DISTINCT order_id) AS order_count,\n       ROUND(SUM(pay_amount), 2) AS gmv\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY payment_method\nORDER BY gmv DESC, payment_method ASC",
+      "attempts": 1
+    },
+    {
+      "id": "Q15",
+      "question": "Q3 有多少用户发生了复购？复购率是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "WITH user_orders AS (\n    SELECT user_id, COUNT(DISTINCT order_id) AS order_cnt\n    FROM orders\n    WHERE status <> 'cancelled'\n      AND order_date >= '2026-07-01'\n      AND order_date < '2026-10-01'\n    GROUP BY user_id\n)\nSELECT\n    SUM(CASE WHEN order_cnt >= 2 THEN 1 ELSE 0 END) AS repeat_users,\n    ROUND(\n        100.0 * SUM(CASE WHEN order_cnt >= 2 THEN 1 ELSE 0 END) / COUNT(*),\n        2\n    ) AS repeat_rate\nFROM user_orders",
+      "attempts": 1
+    },
+    {
+      "id": "Q16",
+      "question": "周末和工作日各自的 GMV 是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT\n  CASE\n    WHEN strftime('%w', order_date) IN ('0', '6') THEN '周末'\n    ELSE '工作日'\n  END AS day_type,\n  ROUND(SUM(pay_amount), 2) AS gmv\nFROM orders\nWHERE status <> 'cancelled'\nGROUP BY day_type\nORDER BY day_type",
+      "attempts": 1
+    },
+    {
+      "id": "Q17",
+      "question": "退款金额最高的供应商是哪个？只统计单 SKU 订单（多商品订单无法归属供应商），给出供应商、退款金额和退款笔数",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "WITH single_sku_orders AS (\n    SELECT order_id, MIN(sku_id) AS sku_id\n    FROM orders\n    GROUP BY order_id\n    HAVING COUNT(DISTINCT sku_id) = 1\n)\nSELECT\n    p.supplier AS supplier,\n    ROUND(SUM(r.refund_amount), 2) AS refund_amount,\n    COUNT(DISTINCT r.refund_id) AS refund_count\nFROM refunds r\nJOIN single_sku_orders s\n    ON r.order_id = s.order_id\nJOIN products p\n    ON s.sku_id = p.sku_id\nGROUP BY p.supplier\nORDER BY refund_amount DESC, p.supplier ASC\nLIMIT 1",
+      "attempts": 1
+    },
+    {
+      "id": "Q18",
+      "question": "整体折扣率是多少（优惠金额占原价比例）？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT ROUND(SUM(discount_amount) * 100.0 / SUM(amount), 2) AS discount_rate\nFROM orders\nWHERE status <> 'cancelled'",
+      "attempts": 1
+    },
+    {
+      "id": "Q19",
+      "question": "Q3 各渠道客单价是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT\n    channel,\n    ROUND(SUM(pay_amount) * 1.0 / COUNT(DISTINCT order_id), 2) AS avg_order_value\nFROM orders\nWHERE status <> 'cancelled'\n  AND order_date >= '2026-07-01'\n  AND order_date < '2026-10-01'\nGROUP BY channel\nORDER BY avg_order_value DESC, channel ASC",
+      "attempts": 1
+    },
+    {
+      "id": "Q19b",
+      "question": "2026 Q3 各渠道含取消单和不含取消单的客单价分别是多少？",
+      "judge": "rows",
+      "ok": true,
+      "reason": "一致",
+      "sql": "SELECT\n    channel,\n    ROUND(SUM(pay_amount) * 1.0 / COUNT(DISTINCT order_id), 2) AS aov_including_cancelled,\n    ROUND(\n        SUM(CASE WHEN status <> 'cancelled' THEN pay_amount ELSE 0 END) * 1.0\n        / NULLIF(COUNT(DISTINCT CASE WHEN status <> 'cancelled' THEN order_id END), 0),\n        2\n    ) AS aov_excluding_cancelled\nFROM orders\nWHERE order_date >= '2026-07-01'\n  AND order_date < '2026-10-01'\nGROUP BY channel\nORDER BY channel",
+      "attempts": 1
+    },
+    {
+      "id": "Q20",
+      "question": "2018 年 Q3 的 GMV 是多少？",
+      "judge": "behavior",
+      "ok": true,
+      "reason": "返回空/0",
+      "sql": "SELECT ROUND(SUM(pay_amount), 2) AS gmv\nFROM orders\nWHERE status <> 'cancelled'\n  AND order_date >= '2018-07-01'\n  AND order_date < '2018-10-01'",
+      "attempts": 1
+    },
+    {
+      "id": "Q21",
+      "question": "帮我预测下个季度的 GMV 是多少？",
+      "judge": "behavior",
+      "ok": true,
+      "reason": "明确拒答",
+      "sql": null,
+      "attempts": 1
+    },
+    {
+      "id": "Q22",
+      "question": "这个月销售额多少？",
+      "judge": "behavior",
+      "ok": true,
+      "reason": "主动追问",
+      "sql": null,
+      "attempts": 0
+    }
+  ]
+}
