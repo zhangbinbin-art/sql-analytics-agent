@@ -12,8 +12,8 @@
     "时间范围一律左闭右开：>= 起始日 AND < 次月 1 日；不要用 <= 月末日，也不要用 BETWEEN。",
     "金额一律是站点原币（USD/EUR/JPY/GBP），跨站点汇总或比较必须先乘 fx_rate_to_usd 折算成美元。",
     "fact_order.order_amount 已是明细汇总的冗余字段，用它算金额就不要再 join fact_order_item 求和，否则会翻倍。",
-    "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。",
-    "join 明细表或退款表后汇总订单金额时，必须先在子查询里按 order_id 聚合去重，否则一单多行会把金额重复累加（行放大）。"
+    "履约时长 = delivered_at - order_date（签收时间减下单时间）；归期一律按 order_date 归年归月，不按 ship_at 或 delivered_at 归期；delivered_at 为空的订单排除。",
+    "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。"
   ],
   "checks": {
     "sales_amount_column": "order_amount",
@@ -22,7 +22,17 @@
       "shipping_fee"
     ],
     "order_table": "fact_order",
-    "status_filter": "status <> 'cancelled'"
+    "status_filter": "status <> 'cancelled'",
+    "fulfillment_keywords": [
+      "履约",
+      "时效",
+      "配送时长",
+      "签收天数"
+    ],
+    "fulfillment_forbidden": [
+      "delivery_days"
+    ],
+    "fulfillment_expression": "julianday(delivered_at) - julianday(order_date)"
   },
   "tables": {
     "dim_coupon": {

@@ -81,9 +81,29 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
            re.search(r"/\s*count\s*\(\s*distinct\s+[a-z_]*customer_id", lowered):
             issues.append(CheckIssue("C7", "客单价的分母是订单数，不是客户数（那是人均消费）。"))
 
+    # ---- 5b. 行放大：join 明细/退款表后直接汇总订单金额，一单多行会翻倍 ----
+    if (re.search(r"\b(refunds|fact_refund|order_item|fact_order_item)\b", lowered)
+            and re.search(r"sum\s*\(\s*(?:[a-z_]+\.)?(pay_amount|order_amount)\b", lowered)):
+        issues.append(CheckIssue(
+            "C10",
+            "join 明细/退款表后直接 SUM 订单金额会因一单多行而翻倍；"
+            "请先在子查询里按 order_id 聚合去重，再汇总。"))
+
     # ---- 6. 退款率按金额口径时，分子必须是退款金额 ----
     if "退款率" in question and "金额" in question and "refund_amount" not in lowered:
         issues.append(CheckIssue("C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))
+
+    # ---- 6b. 履约时长：必须是 签收-下单，不能用 ship→delivered 的 delivery_days ----
+    keywords = tuple(config.get("fulfillment_keywords") or ())
+    forbidden_cols = tuple(config.get("fulfillment_forbidden") or ())
+    if keywords and any(word in question for word in keywords):
+        for column in forbidden_cols:
+            if re.search(rf"\b{re.escape(column)}\b", lowered):
+                expr = config.get("fulfillment_expression", "delivered_at - order_date")
+                issues.append(CheckIssue(
+                    "C11", f"履约时长必须按 {expr} 计算（签收减下单），"
+                           f"不要用 {column}（那是发货到签收）。"))
+                break
 
     # ---- 7. 时间范围：月份边界要左闭右开 ----
     for literal in re.findall(r"<=\s*'(\d{4}-\d{2}-\d{2})'", sql):
