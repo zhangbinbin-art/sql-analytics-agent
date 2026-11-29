@@ -99,7 +99,9 @@ def detect(question: str, catalog: Catalog) -> Clarification | None:
         )
 
     # ---- 规则 1b：退款排行榜口径（"退款最多" 没说是比笔数还是比金额）----
-    if ("退款" in q and any(w in q for w in ("最多", "最高", "最大"))
+    # 只有问「退款金额/笔数谁最多」才需要澄清；问「退款率」时口径已在 metadata 里定义
+    if ("退款" in q and "退款率" not in q
+            and any(w in q for w in ("最多", "最高", "最大"))
             and not _has_any(q, _REFUND_QUALIFIERS)):
         return Clarification(
             topic="metric",

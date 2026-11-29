@@ -42,6 +42,7 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
     forbidden = tuple(config.get("forbidden_sales_columns") or ())
     order_table = config.get("order_table", "fact_order")
     status_filter = config.get("status_filter", "status <> 'cancelled'")
+    status_column = config.get("status_column", "status")
 
     lowered = sql.lower()
     issues: list[CheckIssue] = []
@@ -53,7 +54,7 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
             issues.append(CheckIssue(
                 "C1", f"销售额口径应使用 {status_filter}（paid 与 refunded 都算销售），"
                       f"不要用 status = 'paid' 或 status IN (...)。"))
-        elif "status" not in lowered:
+        elif status_column.lower() not in lowered:
             issues.append(CheckIssue(
                 "C2", f"销售类查询缺少状态过滤，默认口径是 {status_filter}。"))
 

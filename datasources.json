@@ -19,5 +19,10 @@
     "label": "销售明细 2026 上半年 v2（新版测试集）",
     "db": "data/imports/sales_h1b.db",
     "metadata": "datasets/sales_h1b/metadata.json"
+  },
+  "ecom_q2": {
+    "label": "电商订单 2026Q2（用户测试集）",
+    "db": "data/imports/ecom_q2.db",
+    "metadata": "datasets/ecom_q2/metadata.json"
   }
 }

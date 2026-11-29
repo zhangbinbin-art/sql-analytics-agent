@@ -1,0 +1,162 @@
+{
+  "database": "电商订单 2026Q2（809 行明细 / 600 单）",
+  "data_start": "2026-04-01",
+  "data_end": "2026-06-30",
+  "rules": [
+    "销售额 = SUM(商品金额)，不含运费、不含优惠抵扣；排除订单状态「已取消」和「待付款」。",
+    "运费合计 = SUM(运费)，统计范围与销售额相同（排除已取消、待付款）。",
+    "订单数 = COUNT(DISTINCT 订单号)，明细表一单多行，count(*) 会重复计数。",
+    "客单价 = SUM(商品金额) / COUNT(DISTINCT 订单号)；SQLite 整数相除会截断，必须写成 SUM(商品金额)*1.0 / COUNT(...) 再 ROUND(,2)。",
+    "退款金额 = 订单状态为「已退款」的商品金额合计；退款率 = 退款金额 / 销售额。",
+    "优惠率 = SUM(优惠金额) / SUM(商品金额)。",
+    "订单状态分布要统计全部订单，不排除任何状态。",
+    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日。",
+    "排名类问题返回全部结果；只有题面写 Top N / 前 N 才 LIMIT。"
+  ],
+  "checks": {
+    "sales_amount_column": "商品金额",
+    "forbidden_sales_columns": [
+      "运费",
+      "优惠金额",
+      "实付金额"
+    ],
+    "order_table": "订单明细",
+    "status_column": "订单状态",
+    "status_filter": "订单状态 NOT IN ('已取消','待付款')"
+  },
+  "metrics": [
+    {
+      "name": "销售额",
+      "aliases": [
+        "销售额",
+        "GMV",
+        "营收"
+      ],
+      "definition": "sum(商品金额) where 订单状态 not in ('已取消','待付款')",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    },
+    {
+      "name": "客单价",
+      "aliases": [
+        "客单价",
+        "AOV"
+      ],
+      "definition": "sum(商品金额)/count(distinct 订单号)",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    },
+    {
+      "name": "退款率",
+      "aliases": [
+        "退款率"
+      ],
+      "definition": "sum(商品金额 where 订单状态='已退款')/sum(商品金额)",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    },
+    {
+      "name": "优惠率",
+      "aliases": [
+        "优惠率"
+      ],
+      "definition": "sum(优惠金额)/sum(商品金额)",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    }
+  ],
+  "few_shots": [],
+  "tables": {
+    "订单明细": {
+      "name": "订单明细",
+      "comment": "由 orders_2026Q2.xlsx 导入",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "订单号",
+          "type": "TEXT",
+          "comment": "订单号；明细表一单多行"
+        },
+        {
+          "name": "下单日期",
+          "type": "TEXT",
+          "comment": "下单日期 YYYY-MM-DD"
+        },
+        {
+          "name": "省份",
+          "type": "TEXT",
+          "comment": "收货省份"
+        },
+        {
+          "name": "城市",
+          "type": "TEXT",
+          "comment": "收货城市"
+        },
+        {
+          "name": "渠道",
+          "type": "TEXT",
+          "comment": "下单渠道：APP/小程序/天猫/抖音"
+        },
+        {
+          "name": "会员等级",
+          "type": "TEXT",
+          "comment": "普通会员/银卡会员/金卡会员"
+        },
+        {
+          "name": "商品名称",
+          "type": "TEXT",
+          "comment": "商品"
+        },
+        {
+          "name": "商品类目",
+          "type": "TEXT",
+          "comment": "类目"
+        },
+        {
+          "name": "件数",
+          "type": "INTEGER",
+          "comment": "购买件数"
+        },
+        {
+          "name": "商品金额",
+          "type": "INTEGER",
+          "comment": "商品金额，销售额统一用它（不含运费、不含优惠抵扣）"
+        },
+        {
+          "name": "运费",
+          "type": "INTEGER",
+          "comment": "运费；运费合计单独统计，不并入销售额"
+        },
+        {
+          "name": "优惠金额",
+          "type": "REAL",
+          "comment": "优惠抵扣金额，只用于优惠率"
+        },
+        {
+          "name": "实付金额",
+          "type": "REAL",
+          "comment": "实付 = 商品金额 + 运费 - 优惠；禁止当销售额"
+        },
+        {
+          "name": "订单状态",
+          "type": "TEXT",
+          "comment": "已取消/待付款/已完成/已退款；销售额排除已取消与待付款"
+        },
+        {
+          "name": "支付方式",
+          "type": "TEXT",
+          "comment": "支付宝/微信支付/银行卡"
+        }
+      ]
+    }
+  }
+}
