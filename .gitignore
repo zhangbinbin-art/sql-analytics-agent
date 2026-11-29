@@ -21,3 +21,6 @@ data/imports/
 
 # 运行日志
 *.log
+
+# pip 临时目录
+.tmpinstall/
