@@ -57,8 +57,8 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
         if re.search(r"sum\s*\(\s*(o\.)?pay_amount", lowered):
             issues.append(CheckIssue(
                 "C3",
-                "销售额应汇总 order_amount（商品实付、不含运费）；pay_amount 含运费，"
-                "口径不同，只用于支付类指标。"))
+                "销售额一律用 order_amount（商品实付、不含运费）；"
+                "禁止用 pay_amount 代替——它含运费，且只统计成功支付。"))
         if re.search(r"sum\s*\(\s*(o\.)?shipping_fee", lowered):
             issues.append(CheckIssue(
                 "C4",

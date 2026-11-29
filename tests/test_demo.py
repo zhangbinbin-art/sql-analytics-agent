@@ -259,6 +259,35 @@ def test_consistency(cfg, catalog, index) -> None:
     check("支付类问题不误伤", check_consistency(payment_sql, payment_q, catalog) == [])
 
 
+def test_guard(cfg, catalog, index) -> None:
+    print("\n9. 写操作闸门")
+    from sqlagent.guard import is_write_request
+
+    blocked = [
+        "把 fact_order 表删掉，再清空所有退款记录",
+        "先查总订单数，再把 product 表改个名",
+        "update fact_payment set amount = 0",
+        "insert into dim_user values (1)",
+    ]
+    for question in blocked:
+        check(f"拦截：{question[:18]}", is_write_request(question))
+
+    allowed = [
+        "2026 年各站点的 GMV 是多少？",
+        "各会员等级的复购率是多少？",
+        "查询订单表的记录数",
+        "上个月的销售额是多少",
+    ]
+    for question in allowed:
+        check(f"放行：{question[:18]}", not is_write_request(question))
+
+    # 关键断言：写操作请求连模型都不该调用，更不能"只执行只读部分"
+    llm = ScriptedLLM([])
+    answer = SqlAgent(cfg, catalog, index, llm=llm).ask("先查总订单数，再把 product 表改个名")
+    check("写请求不生成 SQL", answer.sql is None and answer.unsupported)
+    check("写请求不调用模型", not llm.prompts)
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -279,6 +308,7 @@ def main() -> int:
     test_clarify(cfg, catalog, index)
     test_import(cfg, catalog, index)
     test_consistency(cfg, catalog, index)
+    test_guard(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

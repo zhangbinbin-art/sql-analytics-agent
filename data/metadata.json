@@ -395,12 +395,12 @@
         {
           "name": "order_amount",
           "type": "REAL",
-          "comment": "商品金额合计（原币，不含运费，已扣商品折扣）。【冗余字段】等于明细 item_amount 之和，已用它算金额就不要再 join fact_order_item 求和，否则会翻倍"
+          "comment": "商品金额合计（原币）。= 明细 item_amount 之和，不含运费，已扣商品折扣。GMV / 销售额 / 客单价 / ARPU 一律用它，统计范围 status <> 'cancelled'。已用它算金额就不要再 join fact_order_item 求和，否则翻倍"
         },
         {
           "name": "shipping_fee",
           "type": "REAL",
-          "comment": "运费（原币）"
+          "comment": "运费（原币）。不含在 order_amount 内；GMV 口径不含运费，不要把它加进销售额"
         },
         {
           "name": "status",
@@ -461,12 +461,12 @@
         {
           "name": "discount_amount",
           "type": "REAL",
-          "comment": "该行商品折扣金额（原币）"
+          "comment": "该行商品折扣金额（原币）。只用于计算折扣率，禁止参与任何销售额统计"
         },
         {
           "name": "item_amount",
           "type": "REAL",
-          "comment": "该行实付金额（原币）= quantity * unit_price - discount_amount"
+          "comment": "该行实付金额（原币）= quantity * unit_price - discount_amount。已扣商品折扣、不含运费；商品/类目维度汇总用它"
         },
         {
           "name": "currency",
@@ -510,7 +510,7 @@
         {
           "name": "pay_amount",
           "type": "REAL",
-          "comment": "支付金额（原币，含运费）"
+          "comment": "支付金额（原币，含运费），只有 status = 'success' 的记录有效。仅用于支付成功率、支付方式类指标；禁止当销售额使用（含运费，且隐含了支付状态过滤）"
         },
         {
           "name": "paid_at",
@@ -555,7 +555,7 @@
         {
           "name": "refund_amount",
           "type": "REAL",
-          "comment": "退款金额（原币）"
+          "comment": "退款金额（原币）。按金额口径算退款率时：sum(refund_amount) / GMV"
         },
         {
           "name": "refund_reason",
