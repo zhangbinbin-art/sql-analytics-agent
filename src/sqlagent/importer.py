@@ -269,19 +269,32 @@ def _pick(columns: list[str], hints) -> str | None:
     return None
 
 
+MONEY_WORDS = ("金额", "费", "收入", "销售额", "价格", "单价", "amount", "price", "revenue", "total", "gmv")
+MONEY_EXCLUDE = ("优惠", "折扣", "discount", "运费", "shipping", "服务费", "service",
+                 "退款", "refund", "实付", "paid", "税", "tax", "成本", "cost")
+ID_EXTRA = ("编号", "id", "序号")
+
+
+def _numeric_columns(conn, table: str, columns: list[dict]) -> list[str]:
+    return [c["name"] for c in columns if c["type"] in ("INTEGER", "REAL")]
+
+
 def infer_rules(conn, table: str, columns: list[dict]):
-    """根据列名和取值推断默认口径；返回 (rules, checks, metrics)。"""
-    """根据列名和取值推断默认口径；返回 (rules, checks, 需要补充的列注释)。"""
+    """根据列名和取值推断默认口径；返回 (rules, checks, metrics)。
+
+    金额列的选择顺序：名字像金额、且不是优惠/折扣/运费/服务费/实付，
+    在这些候选里取**总额最大**的一列当销售额——通常就是主营收入。
+    """
     names = [c["name"] for c in columns]
     rules: list[str] = []
-    notes: list[dict] = []
 
+    # --- 状态列与要排除的值 ---
     status_col = _pick(names, STATUS_HINTS)
     values: list[str] = []
     if status_col:
         try:
             values = [str(r[0]) for r in conn.execute(
-                f'SELECT DISTINCT "{status_col}" FROM "{table}" LIMIT 20').fetchall() if r[0] is not None]
+                f'SELECT DISTINCT "{status_col}" FROM "{table}" LIMIT 30').fetchall() if r[0] is not None]
         except sqlite3.Error:
             values = []
 
@@ -290,41 +303,47 @@ def infer_rules(conn, table: str, columns: list[dict]):
         excluded.append("已取消")
     if any(any(w in v for w in PENDING_WORDS) for v in values):
         excluded.append("待付款")
-
-    amounts = [c["name"] for c in columns
-               if any(k in c["name"].lower() for k in ("金额", "amount", "销售额", "gmv"))]
-    base_amount = next((c for c in amounts if any(k in c for k in ("商品金额", "金额")) and "实付" not in c), None)
-    if base_amount is None and amounts:
-        base_amount = amounts[0]
-
-    shipping = next((c for c in names if any(k in c.lower() for k in SHIP_WORDS)), None)
-    discount = next((c for c in names if any(k in c.lower() for k in DISCOUNT_WORDS)), None)
-    paid = next((c for c in names if any(k in c.lower() for k in PAID_WORDS)), None)
-    date_col = _pick(names, DATE_HINTS)
-    id_col = _pick(names, ID_HINTS)
-
     status_filter = ""
     if status_col and excluded:
         quoted = ", ".join(f"'{v}'" for v in excluded)
         status_filter = f"{status_col} NOT IN ({quoted})"
-        rules.append(f"销售额与运费统计排除状态为 {quoted} 的订单（自动推断，可修改）。")
+        rules.append(f"销售类统计排除状态为 {quoted} 的记录（自动推断，可修改）。")
+
+    # --- 金额列：排除干扰列后，取总额最大的 ---
+    numeric = _numeric_columns(conn, table, columns)
+    candidates = [c for c in numeric
+                  if any(w in c.lower() for w in MONEY_WORDS)
+                  and not any(w in c.lower() for w in MONEY_EXCLUDE)]
+    totals = {}
+    for col in candidates:
+        try:
+            totals[col] = conn.execute(f'SELECT COALESCE(SUM("{col}"), 0) FROM "{table}"').fetchone()[0] or 0
+        except sqlite3.Error:
+            totals[col] = 0
+    base_amount = max(totals, key=totals.get) if totals else (candidates[0] if candidates else None)
+
+    shipping = next((c for c in names if any(k in c.lower() for k in SHIP_WORDS)), None)
+    discount = next((c for c in names if any(k in c.lower() for k in DISCOUNT_WORDS)), None)
+    paid = next((c for c in names if any(k in c.lower() for k in PAID_WORDS)), None)
+    service = next((c for c in names if "服务费" in c or "service" in c.lower()), None)
+    date_col = _pick(names, DATE_HINTS)
+    id_col = _pick(names, ID_HINTS) or _pick(names, ID_EXTRA)
 
     if base_amount:
-        rules.append(f"销售额 = SUM({base_amount})，不含运费、不含优惠抵扣（自动推断）。")
-        if paid:
-            rules.append(f"{paid} 是含运费和优惠后的金额，禁止当销售额（自动推断）。")
-
+        rules.append(f"销售额 / 收入 = SUM({base_amount})（自动推断：金额类列里总额最大的一列）。")
+        for other in [paid, shipping, discount, service]:
+            if other and other != base_amount:
+                reason = ("含运费/优惠/税，口径不同" if other == paid
+                          else "只是其中一项费用" if other in (shipping, service)
+                          else "是优惠金额，不是收入")
+                rules.append(f"{other} 禁止当销售额（{reason}，自动推断）。")
     if id_col:
-        rules.append(f"订单数 = COUNT(DISTINCT {id_col})；明细表一单多行，count(*) 会重复计数（自动推断）。")
+        rules.append(f"订单数 = COUNT(DISTINCT {id_col})；明细表一行一条，count(*) 会重复计数（自动推断）。")
         if base_amount:
             rules.append(f"客单价 = SUM({base_amount}) * 1.0 / COUNT(DISTINCT {id_col})，"
                          "SQLite 整数相除会截断，必须乘 1.0（自动推断）。")
-
-    if shipping:
-        rules.append(f"运费合计 = SUM({shipping})，统计范围与销售额一致（自动推断）。")
-    if discount and base_amount:
+    if discount and base_amount and discount != base_amount:
         rules.append(f"优惠率 = SUM({discount}) / SUM({base_amount})（自动推断）。")
-
     if date_col:
         rules.append("时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日（自动推断）。")
         rules.append("排名类问题返回全部结果；只有题面写 Top N 才 LIMIT（自动推断）。")
@@ -332,17 +351,17 @@ def infer_rules(conn, table: str, columns: list[dict]):
     checks = {}
     if base_amount:
         checks["sales_amount_column"] = base_amount
-        checks["forbidden_sales_columns"] = [c for c in ([paid, shipping, discount] if True else []) if c]
+        checks["forbidden_sales_columns"] = [c for c in (paid, shipping, discount, service)
+                                             if c and c != base_amount]
     if status_col:
         checks["status_column"] = status_col
         if status_filter:
             checks["status_filter"] = status_filter
     checks["order_table"] = table
 
-    # 指标定义：让「销售额」这类词能命中具体金额列，否则检索阶段可能一张表都召回不到
     metrics = []
     if base_amount:
-        metrics.append({"name": "销售额", "aliases": ["销售额", "GMV", "营收", "成交额", "流水"],
+        metrics.append({"name": "销售额", "aliases": ["销售额", "GMV", "营收", "收入", "成交额"],
                         "definition": f"sum({base_amount})" + (f" where {status_filter}" if status_filter else ""),
                         "ambiguous": False, "tables": [table]})
     if base_amount and id_col:
@@ -351,9 +370,9 @@ def infer_rules(conn, table: str, columns: list[dict]):
                         "ambiguous": False, "tables": [table]})
     if status_col and any("退款" in v for v in values):
         metrics.append({"name": "退款率", "aliases": ["退款率"],
-                        "definition": f"sum({base_amount or base_amount}) where {status_col}='已退款' / 销售额",
+                        "definition": f"sum({base_amount}) where {status_col} 含'退款' / 销售额",
                         "ambiguous": False, "tables": [table]})
-    if discount and base_amount:
+    if discount and base_amount and discount != base_amount:
         metrics.append({"name": "优惠率", "aliases": ["优惠率", "折扣率"],
                         "definition": f"sum({discount})/sum({base_amount})",
                         "ambiguous": False, "tables": [table]})
