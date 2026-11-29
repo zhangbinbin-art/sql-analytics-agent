@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import io
+import hashlib
 import json
 import re
 import sqlite3
@@ -34,6 +35,8 @@ class ImportResult:
     db_path: Path
     metadata_path: Path
     tables: list[dict] = field(default_factory=list)
+    rules_count: int = 0
+    reused: bool = False
 
     @property
     def rows(self) -> int:
@@ -256,6 +259,21 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
     else:
         raise ValueError(f"不支持的文件类型：{suffix}（支持 .csv / .xlsx）")
 
+    # 同一份文件重复上传时，复用已审核的口径，避免出现「同数据、空规则」的副本
+    file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    existing = _find_by_hash(file_hash)
+    if existing is not None:
+        meta = json.loads(Path(existing["metadata"]).read_text(encoding="utf-8"))
+        if meta.get("rules"):
+            return ImportResult(
+                source=existing["key"],
+                db_path=ROOT / existing["db"],
+                metadata_path=ROOT / existing["metadata"],
+                tables=[{"name": name, "rows": _count_rows(ROOT / existing["db"], name),
+                         **{k: v for k, v in info.items() if k != "rows"}}
+                        for name, info in meta.get("tables", {}).items()],
+                rules_count=len(meta["rules"]), reused=True)
+
     source_id = _safe_name(source or path.stem, "dataset")
     IMPORT_DIR.mkdir(parents=True, exist_ok=True)
     db_path = IMPORT_DIR / f"{source_id}.db"
@@ -310,13 +328,45 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
                    for t in tables_meta},
         "metrics": [],
         "few_shots": [],
+        "source_file_hash": file_hash,
     }
     metadata_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     if register:
         _register(source_id, title or path.stem, db_path, metadata_path)
 
     return ImportResult(source=source_id, db_path=db_path,
-                        metadata_path=metadata_path, tables=tables_meta)
+                        metadata_path=metadata_path, tables=tables_meta,
+                        rules_count=len(payload["rules"]))
+
+
+def _count_rows(db_path: Path, table: str) -> int:
+    try:
+        conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+        try:
+            return conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return 0
+
+
+def _find_by_hash(file_hash: str) -> dict | None:
+    """在已注册的数据源里找同一份文件（内容哈希相同）。"""
+    registry_path = ROOT / "datasources.json"
+    if not registry_path.exists():
+        return None
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    for key, entry in registry.items():
+        meta_path = ROOT / entry.get("metadata", "")
+        if not meta_path.exists():
+            continue
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        if meta.get("source_file_hash") == file_hash:
+            return {"key": key, **entry}
+    return None
 
 
 def _register(source: str, label: str, db_path: Path, metadata_path: Path) -> None:

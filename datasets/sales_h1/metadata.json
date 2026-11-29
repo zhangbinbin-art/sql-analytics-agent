@@ -156,5 +156,6 @@
     ],
     "order_table": "销售明细",
     "status_filter": "状态 <> '已取消'"
-  }
+  },
+  "source_file_hash": "9aad392143a0c0ee92f78f0759dc9edc1f865ca86df792b1c9e9e00473baf701"
 }

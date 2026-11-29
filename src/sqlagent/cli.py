@@ -57,11 +57,18 @@ def _import(path_str: str, source: str | None, table_prefix: str = "") -> int:
         print(f"导入失败：{exc}")
         return 2
 
-    print(f"\n已导入 {path.name} → 数据源 `{result.source}`")
+    if result.reused:
+        print(f"\n{path.name} 之前导入过，复用已有数据源 `{result.source}`"
+              f"（{result.rules_count} 条口径规则）")
+    else:
+        print(f"\n已导入 {path.name} → 数据源 `{result.source}`")
     for table in result.tables:
         cols = "、".join(f"{c['name']}({c['type']})" for c in table["columns"])
         print(f"  表 {table['name']}：{table['rows']:,} 行 × {len(table['columns'])} 列")
         print(f"    列：{cols}")
+    if not result.reused and result.rules_count == 0:
+        print("\n提示：这个库还没有业务口径（rules 为空），模型只能靠列名猜。")
+        print(f"     补规则：{result.metadata_path}")
     print(f"\n数据库：{result.db_path}")
     print(f"元数据：{result.metadata_path}")
     print("\n下一步：")
