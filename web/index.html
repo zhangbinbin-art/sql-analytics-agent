@@ -138,6 +138,14 @@
     <span class="badge" id="badge">连接中…</span>
   </header>
 
+  <details class="rules" id="upload">
+    <summary>用自己的数据：上传 CSV / Excel 表格</summary>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <input type="file" id="file" accept=".csv,.xlsx" style="font-size:13.5px">
+      <span id="up-status" style="font-size:13px;color:var(--muted)">首行需为表头，导入后自动切换数据源</span>
+    </div>
+  </details>
+
   <details class="rules" id="rules">
     <summary>口径说明（默认怎么算）</summary>
     <ul id="rules-body"><li>加载中…</li></ul>
@@ -478,13 +486,65 @@ async function ask(){
 $("go").onclick = ask;
 $("q").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
 
-renderExamples();
-fetch("/api/health").then(r => r.json()).then(d => {
-  $("badge").textContent = "模型 " + (d.model || "-");
-  if (d.rules && d.rules.length) {
-    $("rules-body").innerHTML = d.rules.map(r => `<li>${esc(r)}</li>`).join("");
+function toBase64(bytes){
+  let binary = "", chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   }
-}).catch(() => { $("badge").textContent = "未连接"; });
+  return btoa(binary);
+}
+
+async function uploadFile(file){
+  const status = $("up-status");
+  status.textContent = "上传中…";
+  status.style.color = "var(--muted)";
+  try {
+    const buffer = await file.arrayBuffer();
+    const res = await fetch("/api/import", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({filename: file.name, data: toBase64(new Uint8Array(buffer))})
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      status.textContent = "导入失败：" + (data.error || "");
+      status.style.color = "var(--danger)";
+      return;
+    }
+    status.textContent = `已导入「${data.tables.join("、")}」共 ${data.rows.toLocaleString()} 行，可以直接提问了`;
+    status.style.color = "var(--ok)";
+    HISTORY = [];
+    $("q").value = "";
+    $("out").innerHTML = `<div class="card"><h2>数据已就绪</h2>
+      <div class="summary">表：${data.tables.map(esc).join("、")}<br>
+      列：${Object.values(data.columns).flat().map(esc).join("、")}</div>
+      <div class="meta"><span>试着问：这份数据一共有多少行？</span></div></div>`;
+    refreshMeta();
+  } catch (e) {
+    status.textContent = "上传失败：" + e.message;
+    status.style.color = "var(--danger)";
+  }
+}
+
+function refreshMeta(){
+  fetch("/api/health").then(r => r.json()).then(d => {
+    $("badge").textContent = "模型 " + (d.model || "-") + (d.source ? " · " + d.source : "");
+    const body = $("rules-body");
+    if (d.rules && d.rules.length) {
+      body.innerHTML = d.rules.map(r => `<li>${esc(r)}</li>`).join("");
+    } else {
+      body.innerHTML = `<li>当前数据源没有预设业务口径（导入的数据默认按原值统计）。</li>`;
+    }
+  }).catch(() => { $("badge").textContent = "未连接"; });
+}
+
+$("file").addEventListener("change", e => {
+  const file = e.target.files && e.target.files[0];
+  if (file) uploadFile(file);
+});
+
+renderExamples();
+refreshMeta();
 
 // 支持 /?q=问题 直接带问题打开，便于分享和截图
 const initial = new URLSearchParams(location.search).get("q");

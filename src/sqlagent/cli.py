@@ -44,6 +44,32 @@ def _print_table(columns: list[str], rows: list[tuple]) -> None:
         print("  " + " | ".join(t.ljust(widths[i])[:28] for i, t in enumerate(line)))
 
 
+def _import(path_str: str, source: str | None) -> int:
+    from .importer import import_file
+
+    path = Path(path_str)
+    if not path.exists():
+        print(f"找不到文件：{path}")
+        return 1
+    try:
+        result = import_file(path, source=source)
+    except Exception as exc:
+        print(f"导入失败：{exc}")
+        return 2
+
+    print(f"\n已导入 {path.name} → 数据源 `{result.source}`")
+    for table in result.tables:
+        cols = "、".join(f"{c['name']}({c['type']})" for c in table["columns"])
+        print(f"  表 {table['name']}：{table['rows']:,} 行 × {len(table['columns'])} 列")
+        print(f"    列：{cols}")
+    print(f"\n数据库：{result.db_path}")
+    print(f"元数据：{result.metadata_path}")
+    print("\n下一步：")
+    print(f'  python run.py --source {result.source} "一共有多少行数据？"')
+    print(f"  python run.py --source {result.source} --serve")
+    return 0
+
+
 def _make_cache(cfg, disabled: bool):
     if disabled:
         return None
@@ -156,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mock", action="store_true", help="离线回放模式（不需要 API Key）")
     parser.add_argument("--serve", action="store_true", help="启动 Web 界面")
     parser.add_argument("--port", type=int, default=8000, help="Web 端口")
+    parser.add_argument("--import", dest="import_path", metavar="FILE",
+                        help="导入 CSV / Excel 表格，注册成可查询的数据源")
     parser.add_argument("--db", default=None, help="数据库路径")
     parser.add_argument("--source", default=None, help="数据源名（见 datasources.json）")
     parser.add_argument("--show-tables", action="store_true", help="只打印召回到的表")
@@ -167,6 +195,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-cache", action="store_true", help="关闭语义缓存")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
     args = parser.parse_args(argv)
+
+    if args.import_path:
+        return _import(args.import_path, args.source)
 
     cfg = load_config(mock=True if args.mock else None, db_path=args.db,
                       source=args.source)

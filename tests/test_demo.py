@@ -191,6 +191,44 @@ def test_clarify(cfg, catalog, index) -> None:
     check("关闭澄清后直接生成", answer2.clarification is None and answer2.sql is not None)
 
 
+def test_import(cfg, catalog, index) -> None:
+    print("\n7. 表格导入")
+    import sqlite3
+
+    from sqlagent.importer import import_file
+
+    csv_path = ROOT / "tests" / "fixtures" / "sales_sample.csv"
+    xlsx_path = ROOT / "tests" / "fixtures" / "sales_sample.xlsx"
+
+    result = import_file(csv_path, source="test_import_csv", register=False)
+    check("CSV 导入行数正确", result.rows == 6, str(result.rows))
+    types = [c["type"] for c in result.tables[0]["columns"]]
+    check("CSV 类型推断正确", types == ["TEXT", "TEXT", "TEXT", "INTEGER", "REAL", "REAL"], str(types))
+
+    conn = sqlite3.connect(result.db_path)
+    try:
+        total = conn.execute(
+            f'SELECT ROUND(SUM("金额"), 2) FROM "{result.tables[0]["name"]}"').fetchone()[0]
+    finally:
+        conn.close()
+    check("CSV 金额求和正确", total == 331.2, str(total))
+
+    if xlsx_path.exists():
+        xlsx = import_file(xlsx_path, source="test_import_xlsx", register=False)
+        check("xlsx 行数正确", xlsx.rows == 3, str(xlsx.rows))
+        check("xlsx 用工作表名建表", xlsx.tables[0]["name"] == "订单明细", xlsx.tables[0]["name"])
+        conn = sqlite3.connect(xlsx.db_path)
+        try:
+            first_date = conn.execute(
+                f'SELECT "订单日期" FROM "{xlsx.tables[0]["name"]}" LIMIT 1').fetchone()[0]
+        finally:
+            conn.close()
+        check("xlsx 日期从序列号还原", first_date == "2026-01-03", str(first_date))
+
+    for path in (result.db_path, result.metadata_path):
+        path.unlink(missing_ok=True)
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -209,6 +247,7 @@ def main() -> int:
     test_end_to_end(cfg, catalog, index)
     test_repair(cfg, catalog, index)
     test_clarify(cfg, catalog, index)
+    test_import(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

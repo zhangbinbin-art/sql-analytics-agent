@@ -1,4 +1,4 @@
-﻿# Text-to-SQL 数据分析 Agent
+# Text-to-SQL 数据分析 Agent
 
 用中文问一个业务问题，自动完成 **检索相关表 → 生成 SQL → 校验 → 只读执行 → 给出结论**。
 
@@ -83,6 +83,7 @@ python run.py --check
 | 图表推荐 | `chart.py` + 前端 SVG | 按结果形态给折线/条形/饼图并直接渲染 |
 | 空结果诊断 | `advice.py` | 日期越界、取值不存在、状态过滤过严，给具体改法 |
 | 多数据源 | `datasources.json` / `--source` | 注册表切换库与元数据 |
+| 表格导入 | `importer.py` / `--import` / 网页上传 | CSV、xlsx（纯标准库解析），导入即用 |
 | 成本统计 | `agent.py` / `config.py` | 记录 token 用量并按可配置单价估算费用 |
 | 全链路留痕 | `trace.py` | 每次提问一个 JSONL，记录检索/生成/校验/执行/修复 |
 | 口径自检 | `agent.py` | 用规则核对 SQL 是否排除取消单、是否折算汇率，不是让模型自夸 |
@@ -145,6 +146,46 @@ run.py               统一入口
 1. `fact_order.order_amount` 是冗余字段，再 join 明细求和会翻倍
 2. 金额是原币，跨站点汇总不乘汇率必错
 3. `cancelled` 订单也有金额，GMV 含不含取消单是业务口径问题，不是 SQL 问题
+
+## 用自己的数据
+
+自带的是跨境电商示例库。换成你自己的表格有两条路：
+
+### 网页上传（推荐，零配置）
+
+```bash
+python run.py --serve
+```
+
+打开页面 →「用自己的数据：上传 CSV / Excel 表格」→ 选文件。
+导入完成后数据源自动切换，直接就能提问。
+
+- 支持 `.csv` / `.xlsx`，首行必须是表头，单文件上限约 20MB
+- 数字列自动识别整数/小数，Excel 日期自动从序列号还原成 `YYYY-MM-DD`
+- Excel 的每个工作表会建成一张表，表名取工作表名
+
+### 命令行导入
+
+```bash
+python run.py --import 销售表.xlsx --source myshop
+# 或
+python run.py --import 销售表.csv --source myshop
+
+python run.py --source myshop "哪个门店的销售额最高？"
+python run.py --source myshop --serve
+```
+
+导入会做四件事：建 SQLite 库 → 推断列类型 → 生成元数据骨架 → 写进 `datasources.json`。
+
+**注意**：导入的库 `rules` 是空的——电商那套「排除取消单」的口径不会套到你的数据上。
+如果业务有自己的口径（比如「只算已支付」），编辑 `data/imports/<source>-metadata.json`
+里的 `rules` 写进去，提示词和界面会同步生效。
+
+### 已知限制
+
+- 不支持跨工作表关联、合并单元格、多级表头
+- 不支持 `.xls` 旧格式（请另存为 `.xlsx`）
+- 列注释是空的；想让模型更准，可以在元数据里给关键列补一句中文说明
 
 ## 评估
 

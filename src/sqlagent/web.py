@@ -6,12 +6,13 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .agent import SqlAgent, Answer
-from .config import Config
+from .config import Config, load_config
 from .execute import connect_ro
 from .retrieve import build_value_index
 from .schema import load_catalog
@@ -104,9 +105,57 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/health":
             self._json(200, {"ok": True,
                              "model": self.agent.llm.name if self.agent else "",
+                             "source": self.agent.cfg.source if self.agent else "",
                              "rules": list(self.agent.catalog.rules) if self.agent else []})
         else:
             self._send(404, b"not found", "text/plain; charset=utf-8")
+
+    def _import(self) -> None:
+        """接收前端上传的表格（base64），导入后自动切换到新数据源。"""
+        from .importer import import_file
+
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 40 * 1024 * 1024:
+                self._json(413, {"ok": False, "error": "文件太大（上限约 20MB）"})
+                return
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            filename = Path(str(payload.get("filename") or "")).name
+            encoded = payload.get("data") or ""
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+
+        if Path(filename).suffix.lower() not in (".csv", ".xlsx", ".xlsm"):
+            self._json(400, {"ok": False, "error": "只支持 .csv / .xlsx"})
+            return
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except Exception:
+            self._json(400, {"ok": False, "error": "文件内容解码失败"})
+            return
+        if len(raw) > 20 * 1024 * 1024:
+            self._json(413, {"ok": False, "error": "文件太大（上限 20MB）"})
+            return
+
+        upload_dir = ROOT / "data" / "imports" / "_uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        target = upload_dir / filename
+        try:
+            target.write_bytes(raw)
+            result = import_file(target, source=payload.get("source") or None)
+            Handler.agent = _build_agent(load_config(source=result.source))
+        except Exception as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+
+        self._json(200, {
+            "ok": True,
+            "source": result.source,
+            "rows": result.rows,
+            "tables": [t["name"] for t in result.tables],
+            "columns": {t["name"]: [c["name"] for c in t["columns"]] for t in result.tables},
+        })
 
     def _stream(self) -> None:
         """SSE：先生成阶段事件，再逐字推送 SQL，最后推完整结果。"""
@@ -140,6 +189,9 @@ class Handler(BaseHTTPRequestHandler):
             pass                                        # 用户提前关页面，正常现象
 
     def do_POST(self) -> None:
+        if self.path == "/api/import":
+            self._import()
+            return
         if self.path == "/api/ask_stream":
             self._stream()
             return
@@ -164,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"ok": False, "error": f"服务端异常：{exc}"})
 
 
-def serve(cfg: Config, port: int = 8000, host: str = "127.0.0.1") -> int:
+def _build_agent(cfg: Config) -> SqlAgent:
     catalog = load_catalog(cfg.metadata_path)
     conn = connect_ro(cfg.db_path)
     try:
@@ -179,12 +231,15 @@ def serve(cfg: Config, port: int = 8000, host: str = "127.0.0.1") -> int:
                          metadata_hash(cfg.metadata_path))
     except Exception:
         cache = None
+    return SqlAgent(cfg, catalog, value_index, cache=cache)
 
-    Handler.agent = SqlAgent(cfg, catalog, value_index, cache=cache)
+
+def serve(cfg: Config, port: int = 8000, host: str = "127.0.0.1") -> int:
+    Handler.agent = _build_agent(cfg)
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"\n  Text-to-SQL Agent 已启动: http://{host}:{port}")
     print(f"  数据源: {cfg.source}   模型: {Handler.agent.llm.name}")
-    print(f"  数据库: {cfg.db_path.name}   缓存: {cache.size if cache else 0} 条")
+    print(f"  数据库: {cfg.db_path.name}   缓存: {Handler.agent.cache.size if Handler.agent.cache else 0} 条")
     print("  按 Ctrl+C 停止\n")
     try:
         server.serve_forever()
