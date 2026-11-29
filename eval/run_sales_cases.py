@@ -144,7 +144,8 @@ def to_markdown(details: list[dict], summary: dict, suspect: dict[str, str]) -> 
                       f"- 标签：{d.get('tag')}",
                       f"- 预期：{d['expected'] or d.get('behavior')}",
                       f"- 实际：{d.get('actual')}",
-                      f"- 判定：{d['reason']}", "",
+                      f"- 判定：{d['reason']}",
+                      f"- 口径：{d.get('basis') or '（未回显）'}", "",
                       "```sql", (d.get("sql") or "(无 SQL)").strip(), "```", ""]
     return "\n".join(lines)
 

@@ -209,6 +209,7 @@ def run_business(agent, conn, questions: list[dict]) -> dict:
             "attempts": answer.attempts,
             "elapsed_s": round(elapsed, 2),
             "sql": answer.sql,
+            "basis": answer.basis,
             "correct": False,
             "reason": "",
         }
