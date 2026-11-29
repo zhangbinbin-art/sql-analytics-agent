@@ -26,8 +26,8 @@
     "metadata": "datasets/ecom_q2/metadata.json"
   },
   "hotel_2026": {
-    "label": "酒店预订_2026全年_可上传",
+    "label": "酒店预订 2026 全年（用户测试集）",
     "db": "data/imports/hotel_2026.db",
-    "metadata": "data/imports/hotel_2026-metadata.json"
+    "metadata": "datasets/hotel_2026/metadata.json"
   }
 }

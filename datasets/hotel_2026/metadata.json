@@ -1,0 +1,180 @@
+{
+  "database": "酒店预订 2026 全年（800 单 / 6 城市 / 10 家酒店）",
+  "rules": [
+    "房费收入 = SUM(房费)，只统计预订状态为「已入住」的订单；待入住、未到店、已取消都不计收入。",
+    "收入归期按「入住日期」，不是「预订日期」；预订日期可能早于入住日期。",
+    "房费不含服务费、不扣优惠；服务费（房费的 5%）单列统计，不进营收。",
+    "实付金额 = 房费 + 服务费 − 优惠金额，禁止当房费收入。",
+    "订单数 = COUNT(DISTINCT 预订编号)；平均订单房价 = SUM(房费) / COUNT(DISTINCT 预订编号)。",
+    "房费均价若按间夜计算，分母用 SUM(间夜数)，与按订单计算不是同一指标。",
+    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日。",
+    "排名类问题返回全部结果；只有题面写 Top N / 前 N 才 LIMIT。",
+    "所有除法（客单价、间夜均价、占比、增长率）都要先乘 1.0 再算，SQLite 整数相除会截断。",
+    "订单数、占比、平均值这类以订单为单位的统计，默认也只算「已入住」；只有题面要求按状态拆分时才统计其他状态。"
+  ],
+  "checks": {
+    "sales_amount_column": "房费",
+    "forbidden_sales_columns": [
+      "服务费",
+      "优惠金额",
+      "实付金额"
+    ],
+    "order_table": "预订明细",
+    "status_column": "预订状态",
+    "status_filter": "预订状态 = '已入住'"
+  },
+  "tables": {
+    "预订明细": {
+      "name": "预订明细",
+      "comment": "由 酒店预订_2026全年_可上传.xlsx 导入",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "预订编号",
+          "type": "TEXT",
+          "comment": "预订单号；一单一行"
+        },
+        {
+          "name": "预订日期",
+          "type": "TEXT",
+          "comment": "下单日期（可能早于入住日期，不用于归期）"
+        },
+        {
+          "name": "入住日期",
+          "type": "TEXT",
+          "comment": "入住日期，收入按它归期"
+        },
+        {
+          "name": "离店日期",
+          "type": "TEXT",
+          "comment": "离店日期"
+        },
+        {
+          "name": "城市",
+          "type": "TEXT",
+          "comment": "城市"
+        },
+        {
+          "name": "酒店名称",
+          "type": "TEXT",
+          "comment": "酒店"
+        },
+        {
+          "name": "房型",
+          "type": "TEXT",
+          "comment": "房型"
+        },
+        {
+          "name": "渠道",
+          "type": "TEXT",
+          "comment": "渠道"
+        },
+        {
+          "name": "客源类型",
+          "type": "TEXT",
+          "comment": "客源类型"
+        },
+        {
+          "name": "间夜数",
+          "type": "INTEGER",
+          "comment": "入住间夜数"
+        },
+        {
+          "name": "房费",
+          "type": "INTEGER",
+          "comment": "房费收入，营收统一用它（不含服务费、不扣优惠）"
+        },
+        {
+          "name": "服务费",
+          "type": "REAL",
+          "comment": "服务费（房费的 5%），单列统计，不进营收"
+        },
+        {
+          "name": "优惠金额",
+          "type": "REAL",
+          "comment": "优惠金额，不冲减房费收入"
+        },
+        {
+          "name": "实付金额",
+          "type": "REAL",
+          "comment": "实付 = 房费 + 服务费 − 优惠，禁止当房费收入"
+        },
+        {
+          "name": "预订状态",
+          "type": "TEXT",
+          "comment": "已入住/待入住/未到店/已取消；只有已入住计收入"
+        },
+        {
+          "name": "提前预订天数",
+          "type": "INTEGER",
+          "comment": "提前预订天数"
+        }
+      ]
+    }
+  },
+  "metrics": [
+    {
+      "name": "房费收入",
+      "aliases": [
+        "房费收入",
+        "营收",
+        "收入",
+        "销售额",
+        "GMV"
+      ],
+      "definition": "sum(房费) where 预订状态='已入住'，按入住日期归期",
+      "ambiguous": false,
+      "tables": [
+        "预订明细"
+      ]
+    },
+    {
+      "name": "平均订单房价",
+      "aliases": [
+        "平均订单房价",
+        "客单价",
+        "平均房价"
+      ],
+      "definition": "sum(房费)/count(distinct 预订编号) where 预订状态='已入住'",
+      "ambiguous": false,
+      "tables": [
+        "预订明细"
+      ]
+    },
+    {
+      "name": "间夜均价",
+      "aliases": [
+        "间夜均价",
+        "RevPAR"
+      ],
+      "definition": "sum(房费)/sum(间夜数) where 预订状态='已入住'",
+      "ambiguous": false,
+      "tables": [
+        "预订明细"
+      ]
+    },
+    {
+      "name": "服务费收入",
+      "aliases": [
+        "服务费",
+        "服务费收入"
+      ],
+      "definition": "sum(服务费) where 预订状态='已入住'",
+      "ambiguous": false,
+      "tables": [
+        "预订明细"
+      ]
+    }
+  ],
+  "few_shots": [
+    {
+      "type": "join",
+      "question": "2026 年全年酒店房费收入合计是多少？",
+      "sql": "SELECT ROUND(SUM(房费),2) AS 房费收入 FROM 预订明细 WHERE 预订状态 = '已入住' AND 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'"
+    }
+  ],
+  "source_file_hash": "286fb84d3f081e5144b4836facb38c9cdc240a21681ff5566e65cf41c23ce17a",
+  "data_start": "2026-01-01",
+  "data_end": "2026-12-31"
+}
