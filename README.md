@@ -1,9 +1,9 @@
-# Text-to-SQL 数据分析 Agent
+﻿# Text-to-SQL 数据分析 Agent
 
 用中文问一个业务问题，自动完成 **检索相关表 → 生成 SQL → 校验 → 只读执行 → 给出结论**。
 
 当前状态：**功能完整，已通过评估**。检索 → 生成 → 校验 → 执行 → 自修复 → 口径自检 → 结论，
-前后端都在；10 条业务题 + 20 条边界用例的量化结果见 [docs/EVALUATION.md](docs/EVALUATION.md)。
+前后端都在；40 条业务题 + 20 条边界用例的量化结果见 [docs/EVALUATION.md](docs/EVALUATION.md)。
 
 ```
 问题：2026 年 11 月各站点的 GMV 是多少（折算成美元）？
@@ -92,10 +92,10 @@ python run.py --check
 
 ## 还不能做什么
 
-- **多轮对话**：回答完不会记住上下文，每次都是一问一答
-- **评估报告**：`eval/` 里有 10 条题和 golden SQL，但比对脚本没写
-- **Trace**：没有落盘留痕
-
+- **多用户 / 权限**：单进程服务，没有鉴权，也不适合直接暴露公网
+- **Trace 回放**：只落盘，没有 `--replay` 逐步重现
+- **跨库联邦查询**：多数据源是"切换"，不是"一次查询跨两个库"
+- **微调**：没有任何微调，全靠提示词 + 检索 + 修复
 ## 目录结构
 
 ```
@@ -122,7 +122,7 @@ src/sqlagent/
 web/index.html       单页前端
 prompts/system_prompt.txt  系统提示词
 eval/
-  questions_business.jsonl  10 条业务问题 + golden SQL
+  questions_business.jsonl  40 条业务问题 + golden SQL
   questions_edge.json       20 条边界用例
   run_eval.py               业务/安全/幻觉/边界评估
   run_ablation.py           消融实验与故障注入
