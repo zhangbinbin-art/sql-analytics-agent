@@ -14,5 +14,10 @@
     "label": "销售明细 2026 上半年（用户测试集）",
     "db": "data/imports/sales_h1.db",
     "metadata": "datasets/sales_h1/metadata.json"
+  },
+  "sales_h1b": {
+    "label": "销售明细 2026 上半年 v2（新版测试集）",
+    "db": "data/imports/sales_h1b.db",
+    "metadata": "datasets/sales_h1b/metadata.json"
   }
 }
