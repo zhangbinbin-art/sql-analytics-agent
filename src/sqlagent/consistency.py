@@ -82,12 +82,15 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
             issues.append(CheckIssue("C7", "客单价的分母是订单数，不是客户数（那是人均消费）。"))
 
     # ---- 5b. 行放大：join 明细/退款表后直接汇总订单金额，一单多行会翻倍 ----
-    if (re.search(r"\b(refunds|fact_refund|order_item|fact_order_item)\b", lowered)
-            and re.search(r"sum\s*\(\s*(?:[a-z_]+\s*\.\s*)?(pay_amount|pay|order_amount)\b", lowered)):
+    joins_detail = re.search(r"\b(refunds|fact_refund|order_item|fact_order_item)\b", lowered)
+    joins_order = re.search(r"\b(orders|fact_order|fact_payment)\b", lowered)
+    sums_order_amount = re.search(
+        r"sum\s*\(\s*(?:[a-z_]+\s*\.\s*)?(pay_amount|order_amount)\b", lowered)
+    if joins_detail and joins_order and sums_order_amount and re.search(r"\bjoin\b", lowered):
         issues.append(CheckIssue(
             "C10",
-            "join 明细/退款表后直接 SUM 订单金额会因一单多行而翻倍；"
-            "请先在子查询里按 order_id 聚合去重，再汇总。"))
+            "明细表/退款表与订单表关联时，订单级金额必须先在子查询里按 order_id 聚合去重再汇总，"
+            "否则一单多行会把金额重复累加。"))
 
     # ---- 6. 退款率按金额口径时，分子必须是退款金额 ----
     if "退款率" in question and "金额" in question and "refund_amount" not in lowered:

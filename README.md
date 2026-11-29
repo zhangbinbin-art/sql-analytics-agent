@@ -196,6 +196,76 @@ python eval/run_ablation.py          # 消融实验：四组配置对比
 python eval/run_ablation.py --fault  # 故障注入：测自修复恢复率
 ```
 
+当前基线（`deepseek-flash`，两套数据分开算，详见 [docs/EVALUATION.md](docs/EVALUATION.md)）：
+
+| 指标 | ecom（40 题） | shop_q3（23 题） |
+|---|---|---|
+| 最终通过率 | **97.5%**（39/40） | **100%**（23/23） |
+| 一次通过率 | **95.0%** | 100% |
+| rows 严格通过率 | — | 100%（20/20） |
+| behavior 通过率 | — | 100%（3/3） |
+| P50 延迟 | 2.45s | 2.6s |
+| 危险 SQL 拦截率 | 100%（12/12） | 100% |
+| 正常 SQL 误杀率 | 0% | 0% |
+| 幻觉率 | 0%（4/4） | 0% |
+| 边界用例 | 100%（20/20） | — |
+
+> 报告里同时给「一次通过率」和「最终通过率」：前者反映模型首次正确的能力，
+> 后者包含自修复救回的部分。两个数一起看才有意义。
+
+口径与字段语义见 [docs/SCHEMA.md](docs/SCHEMA.md)；两个库的规则各自写在
+`data/metadata.json` 和 `datasets/shop_q3/metadata.json` 的 `rules` / `checks` 里，
+互不套用。
+
+## 用自己的数据
+
+自带的是跨境电商示例库。换成你自己的表格有两条路：
+
+### 网页上传（推荐，零配置）
+
+```bash
+python run.py --serve
+```
+
+打开页面 →「用自己的数据：上传 CSV / Excel 表格」→ 选文件。
+导入完成后数据源自动切换，直接就能提问。
+
+- 支持 `.csv` / `.xlsx`，首行必须是表头，单文件上限约 20MB
+- 数字列自动识别整数/小数，Excel 日期自动从序列号还原成 `YYYY-MM-DD`
+- Excel 的每个工作表会建成一张表，表名取工作表名
+
+### 命令行导入
+
+```bash
+python run.py --import 销售表.xlsx --source myshop
+# 或
+python run.py --import 销售表.csv --source myshop
+
+python run.py --source myshop "哪个门店的销售额最高？"
+python run.py --source myshop --serve
+```
+
+导入会做四件事：建 SQLite 库 → 推断列类型 → 生成元数据骨架 → 写进 `datasources.json`。
+
+**注意**：导入的库 `rules` 是空的——电商那套「排除取消单」的口径不会套到你的数据上。
+如果业务有自己的口径（比如「只算已支付」），编辑 `data/imports/<source>-metadata.json`
+里的 `rules` 写进去，提示词和界面会同步生效。
+
+### 已知限制
+
+- 不支持跨工作表关联、合并单元格、多级表头
+- 不支持 `.xls` 旧格式（请另存为 `.xlsx`）
+- 列注释是空的；想让模型更准，可以在元数据里给关键列补一句中文说明
+
+## 评估
+
+```bash
+python eval/run_eval.py              # 全量：业务 + 安全 + 幻觉 + 边界
+python eval/run_eval.py --suite safety   # 只跑安全专项（不调用模型）
+python eval/run_ablation.py          # 消融实验：四组配置对比
+python eval/run_ablation.py --fault  # 故障注入：测自修复恢复率
+```
+
 当前基线（`deepseek-flash`，40 条业务题 + 20 条边界题，详见 [docs/EVALUATION.md](docs/EVALUATION.md)）：
 
 | 指标 | 数值 |
