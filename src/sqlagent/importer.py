@@ -246,6 +246,120 @@ def _normalize_rows(rows: list[list], header_row: int = 0) -> tuple[list[str], l
     return columns, body
 
 
+
+# ---------------------------------------------------------------------------
+# 口径自动推断：新表没有业务规则时，按列名和取值猜一套可用的默认口径
+# ---------------------------------------------------------------------------
+
+STATUS_HINTS = ("状态", "status", "订单状态")
+DATE_HINTS = ("日期", "date", "时间", "time")
+ID_HINTS = ("订单号", "order_id", "订单id", "单号")
+CANCEL_WORDS = ("已取消", "取消", "cancelled", "canceled", "作废")
+PENDING_WORDS = ("待付款", "未付款", "待支付", "pending", "unpaid")
+SHIP_WORDS = ("运费", "shipping", "freight")
+DISCOUNT_WORDS = ("优惠", "折扣", "discount")
+PAID_WORDS = ("实付", "pay_amount", "paid_amount", "应付")
+
+
+def _pick(columns: list[str], hints) -> str | None:
+    for hint in hints:
+        for col in columns:
+            if hint.lower() in col.lower():
+                return col
+    return None
+
+
+def infer_rules(conn, table: str, columns: list[dict]):
+    """根据列名和取值推断默认口径；返回 (rules, checks, metrics)。"""
+    """根据列名和取值推断默认口径；返回 (rules, checks, 需要补充的列注释)。"""
+    names = [c["name"] for c in columns]
+    rules: list[str] = []
+    notes: list[dict] = []
+
+    status_col = _pick(names, STATUS_HINTS)
+    values: list[str] = []
+    if status_col:
+        try:
+            values = [str(r[0]) for r in conn.execute(
+                f'SELECT DISTINCT "{status_col}" FROM "{table}" LIMIT 20').fetchall() if r[0] is not None]
+        except sqlite3.Error:
+            values = []
+
+    excluded = []
+    if any(any(w in v for w in CANCEL_WORDS) for v in values):
+        excluded.append("已取消")
+    if any(any(w in v for w in PENDING_WORDS) for v in values):
+        excluded.append("待付款")
+
+    amounts = [c["name"] for c in columns
+               if any(k in c["name"].lower() for k in ("金额", "amount", "销售额", "gmv"))]
+    base_amount = next((c for c in amounts if any(k in c for k in ("商品金额", "金额")) and "实付" not in c), None)
+    if base_amount is None and amounts:
+        base_amount = amounts[0]
+
+    shipping = next((c for c in names if any(k in c.lower() for k in SHIP_WORDS)), None)
+    discount = next((c for c in names if any(k in c.lower() for k in DISCOUNT_WORDS)), None)
+    paid = next((c for c in names if any(k in c.lower() for k in PAID_WORDS)), None)
+    date_col = _pick(names, DATE_HINTS)
+    id_col = _pick(names, ID_HINTS)
+
+    status_filter = ""
+    if status_col and excluded:
+        quoted = ", ".join(f"'{v}'" for v in excluded)
+        status_filter = f"{status_col} NOT IN ({quoted})"
+        rules.append(f"销售额与运费统计排除状态为 {quoted} 的订单（自动推断，可修改）。")
+
+    if base_amount:
+        rules.append(f"销售额 = SUM({base_amount})，不含运费、不含优惠抵扣（自动推断）。")
+        if paid:
+            rules.append(f"{paid} 是含运费和优惠后的金额，禁止当销售额（自动推断）。")
+
+    if id_col:
+        rules.append(f"订单数 = COUNT(DISTINCT {id_col})；明细表一单多行，count(*) 会重复计数（自动推断）。")
+        if base_amount:
+            rules.append(f"客单价 = SUM({base_amount}) * 1.0 / COUNT(DISTINCT {id_col})，"
+                         "SQLite 整数相除会截断，必须乘 1.0（自动推断）。")
+
+    if shipping:
+        rules.append(f"运费合计 = SUM({shipping})，统计范围与销售额一致（自动推断）。")
+    if discount and base_amount:
+        rules.append(f"优惠率 = SUM({discount}) / SUM({base_amount})（自动推断）。")
+
+    if date_col:
+        rules.append("时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日（自动推断）。")
+        rules.append("排名类问题返回全部结果；只有题面写 Top N 才 LIMIT（自动推断）。")
+
+    checks = {}
+    if base_amount:
+        checks["sales_amount_column"] = base_amount
+        checks["forbidden_sales_columns"] = [c for c in ([paid, shipping, discount] if True else []) if c]
+    if status_col:
+        checks["status_column"] = status_col
+        if status_filter:
+            checks["status_filter"] = status_filter
+    checks["order_table"] = table
+
+    # 指标定义：让「销售额」这类词能命中具体金额列，否则检索阶段可能一张表都召回不到
+    metrics = []
+    if base_amount:
+        metrics.append({"name": "销售额", "aliases": ["销售额", "GMV", "营收", "成交额", "流水"],
+                        "definition": f"sum({base_amount})" + (f" where {status_filter}" if status_filter else ""),
+                        "ambiguous": False, "tables": [table]})
+    if base_amount and id_col:
+        metrics.append({"name": "客单价", "aliases": ["客单价", "AOV"],
+                        "definition": f"sum({base_amount})/count(distinct {id_col})",
+                        "ambiguous": False, "tables": [table]})
+    if status_col and any("退款" in v for v in values):
+        metrics.append({"name": "退款率", "aliases": ["退款率"],
+                        "definition": f"sum({base_amount or base_amount}) where {status_col}='已退款' / 销售额",
+                        "ambiguous": False, "tables": [table]})
+    if discount and base_amount:
+        metrics.append({"name": "优惠率", "aliases": ["优惠率", "折扣率"],
+                        "definition": f"sum({discount})/sum({base_amount})",
+                        "ambiguous": False, "tables": [table]})
+    return rules, checks, metrics
+
+
 def import_file(path: Path, source: str | None = None, title: str | None = None,
                 register: bool = True, table_prefix: str = "") -> ImportResult:
     path = Path(path)
@@ -320,13 +434,25 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
     if not tables_meta:
         raise ValueError("没有解析到任何有效数据（检查首行是否为表头）")
 
+    # 新表没有业务规则时，按列名和取值自动推断一套默认口径（标注「自动推断」）
+    rules: list[str] = []
+    checks: dict = {}
+    metrics: list[dict] = []
+    if tables_meta:
+        probe = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+        try:
+            rules, checks, metrics = infer_rules(probe, tables_meta[0]["name"],
+                                                 tables_meta[0]["columns"])
+        finally:
+            probe.close()
+
     payload = {
         "database": title or path.stem,
-        # 导入的库没有业务口径，这里必须为空，否则电商规则会被套到别的数据上
-        "rules": [],
+        "rules": rules,
+        "checks": checks,
         "tables": {t["name"]: {k: v for k, v in t.items() if k != "rows"}
                    for t in tables_meta},
-        "metrics": [],
+        "metrics": metrics,
         "few_shots": [],
         "source_file_hash": file_hash,
     }
