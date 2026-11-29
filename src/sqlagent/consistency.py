@@ -83,7 +83,7 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
 
     # ---- 5b. 行放大：join 明细/退款表后直接汇总订单金额，一单多行会翻倍 ----
     if (re.search(r"\b(refunds|fact_refund|order_item|fact_order_item)\b", lowered)
-            and re.search(r"sum\s*\(\s*(?:[a-z_]+\.)?(pay_amount|order_amount)\b", lowered)):
+            and re.search(r"sum\s*\(\s*(?:[a-z_]+\s*\.\s*)?(pay_amount|pay|order_amount)\b", lowered)):
         issues.append(CheckIssue(
             "C10",
             "join 明细/退款表后直接 SUM 订单金额会因一单多行而翻倍；"

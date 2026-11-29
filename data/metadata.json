@@ -12,7 +12,7 @@
     "时间范围一律左闭右开：>= 起始日 AND < 次月 1 日；不要用 <= 月末日，也不要用 BETWEEN。",
     "金额一律是站点原币（USD/EUR/JPY/GBP），跨站点汇总或比较必须先乘 fx_rate_to_usd 折算成美元。",
     "fact_order.order_amount 已是明细汇总的冗余字段，用它算金额就不要再 join fact_order_item 求和，否则会翻倍。",
-    "履约时长 = delivered_at - order_date（签收时间减下单时间）；归期一律按 order_date 归年归月，不按 ship_at 或 delivered_at 归期；delivered_at 为空的订单排除。",
+    "「履约时长」专指 delivered_at - order_date（签收减下单），归期按 order_date；「运输时效 / 承运商时效」专指 delivery_days（发货到签收），两者不要混用；delivered_at 为空的订单在算履约时长时排除。",
     "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。"
   ],
   "checks": {
@@ -25,8 +25,6 @@
     "status_filter": "status <> 'cancelled'",
     "fulfillment_keywords": [
       "履约",
-      "时效",
-      "配送时长",
       "签收天数"
     ],
     "fulfillment_forbidden": [
