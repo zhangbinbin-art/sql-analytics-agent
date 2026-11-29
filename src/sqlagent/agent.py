@@ -290,7 +290,10 @@ class SqlAgent:
         if result is None:
             return
         all_null = result.row_count == 1 and all(v is None for v in result.rows[0])
-        if result.row_count == 0 or all_null:
+        # COUNT 类查询「没数据」时返回的是 1 行 0，而不是 0 行，这里一并当作空结果
+        all_zero = result.row_count == 1 and all(
+            v is None or v in (0, 0.0, "") for v in result.rows[0])
+        if result.row_count == 0 or all_null or all_zero:
             answer.advice = diagnose_empty(answer.sql or "", conn,
                                            self.catalog, self.value_index)
         else:
