@@ -1,0 +1,8 @@
+{
+  "ecom": {
+    "label": "跨境电商运营库",
+    "db": "data/ecom.db",
+    "metadata": "data/metadata.json",
+    "default": true
+  }
+}

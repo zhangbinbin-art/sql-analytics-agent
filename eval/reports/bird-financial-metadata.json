@@ -1,0 +1,339 @@
+{
+  "database": "financial",
+  "rules": [],
+  "tables": {
+    "account": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "account_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "district_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "frequency",
+          "type": "TEXT",
+          "comment": "frequency of the acount"
+        },
+        {
+          "name": "date",
+          "type": "DATE",
+          "comment": "the creation date of the account（取值说明：in the form YYMMDD）"
+        }
+      ]
+    },
+    "card": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "card_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "disp_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "issued",
+          "type": "DATE",
+          "comment": ""
+        }
+      ]
+    },
+    "client": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "client_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "gender",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "birth_date",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "district_id",
+          "type": "INTEGER",
+          "comment": ""
+        }
+      ]
+    },
+    "disp": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "disp_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "client_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "account_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "comment": ""
+        }
+      ]
+    },
+    "district": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "district_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "A2",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "A3",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "A4",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "A5",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "A6",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "A7",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "A8",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "A9",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "A10",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "A11",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "A12",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "A13",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "A14",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "A15",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "A16",
+          "type": "INTEGER",
+          "comment": ""
+        }
+      ]
+    },
+    "loan": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "loan_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "account_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "date",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "amount",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "duration",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "payments",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "comment": ""
+        }
+      ]
+    },
+    "order": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "order_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "account_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "bank_to",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "account_to",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "amount",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "k_symbol",
+          "type": "TEXT",
+          "comment": ""
+        }
+      ]
+    },
+    "trans": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "trans_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "account_id",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "date",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "type",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "operation",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "amount",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "balance",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "k_symbol",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "bank",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "account",
+          "type": "INTEGER",
+          "comment": ""
+        }
+      ]
+    }
+  },
+  "metrics": [],
+  "few_shots": []
+}

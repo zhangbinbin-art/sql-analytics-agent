@@ -116,6 +116,9 @@
   .error h2{color:var(--danger)}
   .error pre{background:#fff;color:#7f1d1d;border:1px solid #fecaca;white-space:pre-wrap}
   .empty-note{color:var(--muted);font-size:13.5px}
+  .warncard{border-color:#fde68a;background:#fffdf6}
+  .advice{margin:0;padding-left:20px;font-size:13.5px;color:#4b5563;line-height:1.9}
+  .advice li{margin:2px 0}
   .options{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
   .opt{
     background:var(--accent-soft);color:var(--accent);border:1px solid #dbe4ff;
@@ -192,6 +195,83 @@ function renderExamples(){
   });
 }
 
+const PALETTE = ["#2563eb","#059669","#d97706","#dc2626","#7c3aed","#0891b2","#65a30d","#db2777"];
+
+function shortNum(v){
+  const n = Number(v) || 0;
+  if (Math.abs(n) >= 1e8) return (n/1e8).toFixed(1) + "亿";
+  if (Math.abs(n) >= 1e4) return (n/1e4).toFixed(1) + "万";
+  return n.toLocaleString(undefined,{maximumFractionDigits:2});
+}
+
+function renderChart(c){
+  if (!c || !c.points || !c.points.length) return "";
+  const W = 860, H = 280, PAD = 44;
+  const vals = c.points.map(p => Number(p.value) || 0);
+  const n = vals.length;
+
+  if (c.type === "pie") {
+    const total = vals.reduce((a,b)=>a+b,0) || 1;
+    const cx = 150, cy = 140, r = 105;
+    let acc = 0;
+    const slices = c.points.map((p,i) => {
+      const frac = vals[i] / total, a0 = acc*2*Math.PI - Math.PI/2;
+      acc += frac;
+      const a1 = acc*2*Math.PI - Math.PI/2;
+      const large = frac > 0.5 ? 1 : 0;
+      const x0 = cx + r*Math.cos(a0), y0 = cy + r*Math.sin(a0);
+      const x1 = cx + r*Math.cos(a1), y1 = cy + r*Math.sin(a1);
+      return `<path d="M${cx},${cy} L${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)} Z"
+        fill="${PALETTE[i % PALETTE.length]}" opacity=".88"><title>${esc(p.label)}：${shortNum(p.value)}</title></path>`;
+    }).join("");
+    const legend = c.points.map((p,i) =>
+      `<g transform="translate(330,${36 + i*24})">
+         <rect width="11" height="11" rx="2" fill="${PALETTE[i % PALETTE.length]}"/>
+         <text x="20" y="10" font-size="12.5" fill="#374151">${esc(p.label)} · ${shortNum(p.value)}</text>
+       </g>`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}">${slices}${legend}</svg>`;
+  }
+
+  const maxV = Math.max(...vals, 0) || 1;
+  const minV = Math.min(...vals, 0);
+  const span = (maxV - minV) || 1;
+  const plotW = W - PAD*2, plotH = H - PAD*2;
+  const yOf = v => PAD + plotH - ((v - minV) / span) * plotH;
+  const bw = plotW / n;
+
+  let body = "";
+  if (c.type === "line") {
+    const pts = c.points.map((p,i) =>
+      `${(PAD + bw*i + bw/2).toFixed(1)},${yOf(vals[i]).toFixed(1)}`).join(" ");
+    body = `<polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${pts}"/>` +
+      c.points.map((p,i) => {
+        const x = PAD + bw*i + bw/2, y = yOf(vals[i]);
+        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#2563eb">
+                  <title>${esc(p.label)}：${shortNum(p.value)}</title></circle>`;
+      }).join("");
+  } else {
+    body = c.points.map((p,i) => {
+      const v = vals[i], y = yOf(v), h = Math.abs(PAD + plotH - y);
+      const x = PAD + bw*i + bw*0.18, w = bw*0.64;
+      return `<rect x="${x.toFixed(1)}" y="${Math.min(y, PAD+plotH).toFixed(1)}"
+                width="${w.toFixed(1)}" height="${Math.max(h,1).toFixed(1)}"
+                rx="3" fill="#2563eb" opacity=".85"><title>${esc(p.label)}：${shortNum(p.value)}</title></rect>`;
+    }).join("");
+  }
+
+  const step = Math.ceil(n / 12);
+  const labels = c.points.map((p,i) => i % step === 0
+    ? `<text x="${(PAD + bw*i + bw/2).toFixed(1)}" y="${H - 14}" font-size="11"
+         fill="#6b7280" text-anchor="middle">${esc(String(p.label).slice(0,10))}</text>`
+    : "").join("");
+
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}">
+    <line x1="${PAD}" y1="${PAD+plotH}" x2="${W-PAD}" y2="${PAD+plotH}" stroke="#e5e7eb"/>
+    <text x="${PAD-8}" y="${yOf(maxV)+4}" font-size="11" fill="#9ca3af" text-anchor="end">${shortNum(maxV)}</text>
+    ${body}${labels}
+  </svg>`;
+}
+
 function renderChecks(checks){
   if (!checks || !checks.length) return "";
   const icon = {ok: "✓", warn: "!", info: "i"};
@@ -259,6 +339,7 @@ function render(data){
         <span>端到端 ${Math.round(data.elapsed_ms)} ms</span>
         <span>模型 ${esc(data.llm)}</span>
         ${data.usage && data.usage.total_tokens ? `<span>${data.usage.total_tokens} tokens · ¥${Number(data.usage.cost_cny || 0).toFixed(4)}</span>` : ""}
+        ${data.cached ? `<span style="color:var(--ok)">缓存命中（未调用模型）</span>` : ""}
         ${data.attempts > 1 ? `<span style="color:var(--accent)">自动修复 ${data.attempts - 1} 次</span>` : ""}
       </div></div>`;
   }
@@ -290,6 +371,19 @@ function render(data){
       ? `<div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
       : `<div class="empty-note">没有匹配的数据</div>`;
     html += `<div class="card"><h2><span class="idx">4</span>查询结果</h2>${tableHtml}</div>`;
+  }
+
+  // 图表
+  if (data.chart && data.chart.points && data.chart.points.length) {
+    const kind = {line: "折线图（时间趋势）", bar: "条形图（分类对比）", pie: "饼图（占比）"}[data.chart.type] || "图表";
+    html += `<div class="card"><h2><span class="idx">5</span>图表 · ${esc(kind)}</h2>${renderChart(data.chart)}</div>`;
+  }
+
+  // 空结果诊断
+  if (data.advice && data.advice.length) {
+    const items = data.advice.map(t => `<li>${esc(t)}</li>`).join("");
+    html += `<div class="card warncard"><h2><span class="idx">!</span>没有数据，可以这样改</h2>
+      <ul class="advice">${items}</ul></div>`;
   }
 
   // 口径自检

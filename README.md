@@ -1,4 +1,4 @@
-﻿# Text-to-SQL 数据分析 Agent
+# Text-to-SQL 数据分析 Agent
 
 用中文问一个业务问题，自动完成 **检索相关表 → 生成 SQL → 校验 → 只读执行 → 给出结论**。
 
@@ -79,6 +79,10 @@ python run.py --check
 | 幻觉抑制 | `agent.py` | 数据缺失时按 `NOT_SUPPORTED` 明确拒绝，不用别的指标替代 |
 | 多轮追问 | `agent.py` / `cli.py --chat` | 记住上一轮 SQL，接得住「那 2025 年呢」「只看美国站」 |
 | 流式输出 | `web.py` / `agent.stream()` | SSE 推送阶段事件 + 逐字生成 SQL，首字 1.3s 内出现 |
+| 语义缓存 | `cache.py` | 相似问题复用 SQL（二字组 Jaccard ≥ 0.9），命中时 0 token、10ms |
+| 图表推荐 | `chart.py` + 前端 SVG | 按结果形态给折线/条形/饼图并直接渲染 |
+| 空结果诊断 | `advice.py` | 日期越界、取值不存在、状态过滤过严，给具体改法 |
+| 多数据源 | `datasources.json` / `--source` | 注册表切换库与元数据 |
 | 成本统计 | `agent.py` / `config.py` | 记录 token 用量并按可配置单价估算费用 |
 | 全链路留痕 | `trace.py` | 每次提问一个 JSONL，记录检索/生成/校验/执行/修复 |
 | 口径自检 | `agent.py` | 用规则核对 SQL 是否排除取消单、是否折算汇率，不是让模型自夸 |
@@ -168,6 +172,26 @@ python eval/run_ablation.py --fault  # 故障注入：测自修复恢复率
 
 口径已固化在 `metadata.json` 的 `rules` 里：所有订单类指标默认排除取消单，
 退款单独统计不冲抵 GMV，客单价按单、人均消费按人。
+
+## 公开数据集对标（BIRD）
+
+自建题集存在选择偏差，所以接了 BIRD-SQL 的 dev 集做交叉验证：
+
+```bash
+python tools/fetch_bird.py                            # 下载 330MB（不入 git）
+python eval/bird_adapter.py --dev-dir data/bird/dev_20240627 \
+    --db-id financial,california_schools --limit 12
+```
+
+适配器会自动从 BIRD 的 `database_description` CSV 生成 metadata，
+并把 `value_description`（脏值说明）一并写进列注释——这一项让 financial 库的
+EX 从 30% 提升到 50%。
+
+**当前结果：4 个库 48 题，EX 45.8%（22/48）。** 明细见 [docs/EVALUATION.md](docs/EVALUATION.md) 的 BIRD 章节。
+
+同一天同一模型：自研题集 100%、BIRD 45.8%。这个落差本身就是结论——
+自研题集的分数来自「口径已经写进 metadata」，BIRD 没有这些先验，
+模型得自己从 schema 和 evidence 里推断。
 
 ## 已知限制
 

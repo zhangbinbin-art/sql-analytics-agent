@@ -41,6 +41,7 @@ class Config:
     model: str
     api_key: str
     mock: bool
+    source: str = "ecom"
     clarify: bool = True
     use_retrieval: bool = True      # 关掉后 prompt 里放全量 schema（消融用）
     use_rules: bool = True          # 关掉后不注入全局口径规则（消融用）
@@ -58,7 +59,21 @@ class Config:
         return not self.mock and bool(self.api_key)
 
 
-def load_config(mock: bool | None = None, db_path: str | None = None) -> Config:
+def load_sources(path: Path = ROOT / "datasources.json") -> dict[str, dict]:
+    """读取数据源注册表。缺文件就退回内置的单库配置。"""
+    if not path.exists():
+        return {"ecom": {"label": "跨境电商运营库",
+                         "db": "data/ecom.db", "metadata": "data/metadata.json",
+                         "default": True}}
+    try:
+        import json
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def load_config(mock: bool | None = None, db_path: str | None = None,
+                source: str | None = None) -> Config:
     load_dotenv()
     api_key = ""
     for name in API_KEY_VARS:
@@ -68,9 +83,20 @@ def load_config(mock: bool | None = None, db_path: str | None = None) -> Config:
             break
     # 没配 key 就自动降级为 MockLLM，保证链路随时能跑
     use_mock = (not api_key) if mock is None else mock
+
+    sources = load_sources()
+    chosen = source or next(
+        (key for key, item in sources.items() if item.get("default")),
+        next(iter(sources), "ecom"))
+    entry = sources.get(chosen, {})
+
+    db = Path(db_path) if db_path else ROOT / entry.get("db", "data/ecom.db")
+    metadata = ROOT / entry.get("metadata", "data/metadata.json")
+
     return Config(
-        db_path=Path(db_path) if db_path else ROOT / "data" / "ecom.db",
-        metadata_path=ROOT / "data" / "metadata.json",
+        db_path=db,
+        metadata_path=metadata,
+        source=chosen,
         base_url=os.environ.get("SQLAGENT_BASE_URL", DEFAULT_BASE_URL).strip(),
         model=os.environ.get("SQLAGENT_MODEL", DEFAULT_MODEL).strip(),
         api_key=api_key,

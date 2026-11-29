@@ -1,0 +1,474 @@
+{
+  "database": "california_schools",
+  "rules": [],
+  "tables": {
+    "frpm": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "CDSCode",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Academic Year",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "County Code",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "District Code",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "School Code",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "County Name",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "District Name",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "School Name",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "District Type",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "School Type",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Educational Option Type",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "NSLP Provision Status",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Charter School (Y/N)",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Charter School Number",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Charter Funding Type",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "IRC",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Low Grade",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "High Grade",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Enrollment (K-12)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Free Meal Count (K-12)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Percent (%) Eligible Free (K-12)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "FRPM Count (K-12)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Percent (%) Eligible FRPM (K-12)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Enrollment (Ages 5-17)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Free Meal Count (Ages 5-17)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Percent (%) Eligible Free (Ages 5-17)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "FRPM Count (Ages 5-17)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Percent (%) Eligible FRPM (Ages 5-17)",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "2013-14 CALPADS Fall 1 Certification Status",
+          "type": "INTEGER",
+          "comment": ""
+        }
+      ]
+    },
+    "satscores": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "cds",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "rtype",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "sname",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "dname",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "cname",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "enroll12",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "NumTstTakr",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "AvgScrRead",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "AvgScrMath",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "AvgScrWrite",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "NumGE1500",
+          "type": "INTEGER",
+          "comment": ""
+        }
+      ]
+    },
+    "schools": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "CDSCode",
+          "type": "TEXT",
+          "comment": "CDSCode"
+        },
+        {
+          "name": "NCESDist",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "NCESSchool",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "StatusType",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "County",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "District",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "School",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Street",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "StreetAbr",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "City",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Zip",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "State",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "MailStreet",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "MailStrAbr",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "MailCity",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "MailZip",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "MailState",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Phone",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Ext",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Website",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "OpenDate",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "ClosedDate",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "Charter",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "CharterNum",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "FundingType",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "DOC",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "DOCType",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "SOC",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "SOCType",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "EdOpsCode",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "EdOpsName",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "EILCode",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "EILName",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "GSoffered",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "GSserved",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Virtual",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Magnet",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Latitude",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "Longitude",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "AdmFName1",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmLName1",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmEmail1",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmFName2",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmLName2",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmEmail2",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmFName3",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmLName3",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "AdmEmail3",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "LastUpdate",
+          "type": "DATE",
+          "comment": ""
+        }
+      ]
+    }
+  },
+  "metrics": [],
+  "few_shots": []
+}

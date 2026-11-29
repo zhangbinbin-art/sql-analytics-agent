@@ -1,0 +1,148 @@
+{
+  "database": "debit_card_specializing",
+  "rules": [],
+  "tables": {
+    "customers": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "CustomerID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Segment",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Currency",
+          "type": "TEXT",
+          "comment": ""
+        }
+      ]
+    },
+    "gasstations": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "GasStationID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "ChainID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Country",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Segment",
+          "type": "TEXT",
+          "comment": ""
+        }
+      ]
+    },
+    "products": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "ProductID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Description",
+          "type": "TEXT",
+          "comment": ""
+        }
+      ]
+    },
+    "transactions_1k": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "TransactionID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Date",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "Time",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "CustomerID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "CardID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "GasStationID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "ProductID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Amount",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Price",
+          "type": "REAL",
+          "comment": ""
+        }
+      ]
+    },
+    "yearmonth": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "CustomerID",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "Date",
+          "type": "TEXT",
+          "comment": ""
+        },
+        {
+          "name": "Consumption",
+          "type": "REAL",
+          "comment": ""
+        }
+      ]
+    }
+  },
+  "metrics": [],
+  "few_shots": []
+}

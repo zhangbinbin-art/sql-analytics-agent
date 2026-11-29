@@ -102,10 +102,21 @@ def _normalize(value):
     return value
 
 
+def _row_key(row: tuple) -> tuple:
+    """给结果行一个全序键：None / 数字 / 字符串分开排，避免混合类型比较报错。"""
+    key = []
+    for value in row:
+        if value is None:
+            key.append((0, 0.0))
+        elif isinstance(value, (int, float)):
+            key.append((1, float(value)))
+        else:
+            key.append((2, str(value)))
+    return tuple(key)
+
+
 def _canonical(columns: list[str], rows: list[tuple]) -> tuple:
-    body = sorted(
-        tuple(_normalize(v) for v in row) for row in rows
-    )
+    body = sorted((tuple(_normalize(v) for v in row) for row in rows), key=_row_key)
     return (len(columns), tuple(body))
 
 

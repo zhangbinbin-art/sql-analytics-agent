@@ -62,6 +62,10 @@ def build_metadata(db_path: Path, description_dir: Path, out_path: Path) -> Path
                     for row in csv.DictReader(fh):
                         name = (row.get("original_column_name") or row.get("column_name") or "").strip()
                         desc = (row.get("column_description") or "").strip()
+                        values = (row.get("value_description") or "").strip()
+                        # BIRD 的 value_description 是「脏值」的唯一线索，必须带上
+                        if values:
+                            desc = f"{desc}（取值说明：{values[:160]}）" if desc else f"取值说明：{values[:160]}"
                         if name:
                             mapping[name.lower()] = desc
                 comments[table] = mapping
@@ -90,43 +94,38 @@ def build_metadata(db_path: Path, description_dir: Path, out_path: Path) -> Path
     return out_path
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="BIRD-SQL 适配器")
-    parser.add_argument("--dev-dir", required=True, help="解压后的 dev 目录（含 dev.json）")
-    parser.add_argument("--db-id", required=True, help="要跑的数据库 id，例如 financial")
-    parser.add_argument("--limit", type=int, default=20, help="最多跑多少题")
-    parser.add_argument("--out", default=None, help="报告输出路径")
-    args = parser.parse_args()
+def run_one(dev_dir: Path, db_id: str, limit: int) -> dict:
+    db_path = dev_dir / "dev_databases" / db_id / f"{db_id}.sqlite"
+    if not db_path.exists():
+        print(f"[skip] 找不到 {db_path}")
+        return {"db_id": db_id, "total": 0, "passed": 0, "ex": 0.0, "details": []}
 
-    dev_dir = Path(args.dev_dir)
-    dev_json = dev_dir / "dev.json"
-    db_path = dev_dir / "dev_databases" / args.db_id / f"{args.db_id}.sqlite"
-    if not dev_json.exists() or not db_path.exists():
-        print(f"[error] 找不到 {dev_json} 或 {db_path}")
-        print("        请先下载 dev.zip 并解压：https://bird-bench.oss-cn-beijing.aliyuncs.com/dev.zip")
-        return 1
-
-    questions = [q for q in json.loads(dev_json.read_text(encoding="utf-8"))
-                 if q.get("db_id") == args.db_id][:args.limit]
+    questions = [q for q in json.loads((dev_dir / "dev.json").read_text(encoding="utf-8"))
+                 if q.get("db_id") == db_id][:limit]
     if not questions:
-        print(f"[error] dev.json 里没有 db_id = {args.db_id} 的题目")
-        return 1
+        print(f"[skip] dev.json 里没有 db_id = {db_id} 的题目")
+        return {"db_id": db_id, "total": 0, "passed": 0, "ex": 0.0, "details": []}
 
     metadata_path = build_metadata(
         db_path,
         db_path.parent / "database_description",
-        ROOT / "eval" / "reports" / f"bird-{args.db_id}-metadata.json")
+        ROOT / "eval" / "reports" / f"bird-{db_id}-metadata.json")
 
     base = load_config()
+    # BIRD 是英文库：本项目的检索依赖中文同义词，对英文题干帮助有限，
+    # 而单库表数不多，直接给全量 schema 更稳；推理模型需要更大的 token 预算
     cfg = replace(base, db_path=db_path, metadata_path=metadata_path,
-                  use_rules=False, clarify=False, trace=False, max_rows=100_000)
+                  use_rules=False, clarify=False, use_retrieval=False,
+                  trace=False, max_rows=100_000, max_tokens=8192)
     catalog = load_catalog(metadata_path)
 
     conn = connect_ro(db_path)
     try:
         index = build_value_index(conn, catalog)
-        agent = SqlAgent(cfg, catalog, index)
-        passed = 0
+        prompt_path = ROOT / "prompts" / "bird_system_prompt.txt"
+        system_prompt = prompt_path.read_text(encoding="utf-8").strip() if prompt_path.exists() else None
+        agent = SqlAgent(cfg, catalog, index, system_prompt=system_prompt)
+
         details = []
         for item in questions:
             question = item["question"]
@@ -134,8 +133,7 @@ def main() -> int:
                 question = f"{question}\n（已知业务知识：{item['evidence']}）"
             answer = agent.ask(question)
 
-            ok = False
-            reason = ""
+            ok, reason = False, ""
             if answer.error:
                 reason = f"执行失败：{answer.error[:80]}"
             elif answer.unsupported:
@@ -147,22 +145,50 @@ def main() -> int:
                 ok, why = compare_results(answer.result.columns, answer.result.rows,
                                           gold.columns, gold.rows)
                 reason = "正确" if ok else why
-            passed += int(ok)
-            details.append({"question": question, "sql": answer.sql,
-                            "correct": ok, "reason": reason})
-            print(f"  {'✓' if ok else '✗'} {question[:50]}  {reason}")
+            details.append({"question": question, "sql": answer.sql, "correct": ok, "reason": reason})
+            print(f"  {'✓' if ok else '✗'} [{db_id}] {question[:44]}  {reason}")
     finally:
         conn.close()
 
+    passed = sum(1 for d in details if d["correct"])
     total = len(details)
-    ex = passed / total if total else 0.0
-    print(f"\nBIRD / {args.db_id}: EX {ex:.1%}（{passed}/{total}）")
+    print(f"  → {db_id}: EX {passed / total:.1%}（{passed}/{total}）\n")
+    return {"db_id": db_id, "total": total, "passed": passed,
+            "ex": passed / total if total else 0.0, "details": details}
 
-    out = Path(args.out) if args.out else (ROOT / "eval" / "reports" / f"bird-{args.db_id}.json")
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="BIRD-SQL 适配器")
+    parser.add_argument("--dev-dir", required=True, help="解压后的 dev 目录（含 dev.json）")
+    parser.add_argument("--db-id", required=True, help="数据库 id，多个用逗号分隔，例如 financial,california_schools")
+    parser.add_argument("--limit", type=int, default=20, help="每个库最多跑多少题")
+    parser.add_argument("--out", default=None, help="报告输出路径")
+    args = parser.parse_args()
+
+    dev_dir = Path(args.dev_dir)
+    if not (dev_dir / "dev.json").exists():
+        print(f"[error] 找不到 {dev_dir / 'dev.json'}")
+        print("        先下载并解压 dev.zip：python tools/fetch_bird.py")
+        return 1
+
+    db_ids = [x.strip() for x in args.db_id.split(",") if x.strip()]
+    reports = [run_one(dev_dir, db_id, args.limit) for db_id in db_ids]
+
+    total = sum(r["total"] for r in reports)
+    passed = sum(r["passed"] for r in reports)
+    ex = passed / total if total else 0.0
+
+    print("=" * 52)
+    for r in reports:
+        print(f"  {r['db_id']:<22} {r['ex']:5.1%}  ({r['passed']}/{r['total']})")
+    print(f"  {'合计':<20} {ex:5.1%}  ({passed}/{total})")
+    print("=" * 52)
+
+    out = Path(args.out) if args.out else (ROOT / "eval" / "reports" / "bird-summary.json")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"db_id": args.db_id, "ex": ex, "total": total,
-                               "passed": passed, "details": details},
-                              ensure_ascii=False, indent=2), encoding="utf-8")
+    out.write_text(json.dumps({"total": total, "passed": passed, "ex": ex,
+                               "per_db": reports}, ensure_ascii=False, indent=2),
+                   encoding="utf-8")
     print(f"报告：{out}")
     return 0
 

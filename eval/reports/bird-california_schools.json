@@ -1,0 +1,80 @@
+{
+  "db_id": "california_schools",
+  "ex": 0.75,
+  "total": 12,
+  "passed": 9,
+  "details": [
+    {
+      "question": "What is the highest eligible free rate for K-12 students in the schools in Alameda County?\n（已知业务知识：Eligible free rate for K-12 = `Free Meal Count (K-12)` / `Enrollment (K-12)`）",
+      "sql": "SELECT ROUND(MAX(CAST(f.\"Free Meal Count (K-12)\" AS REAL) / f.\"Enrollment (K-12)\") * 100, 2) AS highest_eligible_free_rate\nFROM frpm AS f\nJOIN schools AS s ON f.CDSCode = s.CDSCode\nWHERE s.County = 'Alameda'\n  AND f.\"Enrollment (K-12)\" > 0",
+      "correct": false,
+      "reason": "结果内容不一致"
+    },
+    {
+      "question": "Please list the lowest three eligible free rates for students aged 5-17 in continuation schools.\n（已知业务知识：Eligible free rates for students aged 5-17 = `Free Meal Count (Ages 5-17)` / `Enrollment (Ages 5-17)`）",
+      "sql": "SELECT ROUND(100.0 * f.\"Free Meal Count (Ages 5-17)\" / NULLIF(f.\"Enrollment (Ages 5-17)\", 0), 2) AS eligible_free_rate\nFROM frpm AS f\nJOIN schools AS s ON f.CDSCode = s.CDSCode\nWHERE (s.EdOpsCode = 'con' OR LOWER(s.EdOpsName) = 'continuation school')\n  AND f.\"Enrollment (Ages 5-17)\" > 0\n  AND f.\"Free Meal Count (Ages 5-17)\" IS NOT NULL\nORDER BY eligible_free_rate ASC, f.CDSCode ASC\nLIMIT 3",
+      "correct": false,
+      "reason": "结果内容不一致"
+    },
+    {
+      "question": "Please list the zip code of all the charter schools in Fresno County Office of Education.\n（已知业务知识：Charter schools refers to `Charter School (Y/N)` = 1 in the table fprm）",
+      "sql": "SELECT DISTINCT schools.Zip\nFROM frpm\nJOIN schools ON frpm.CDSCode = schools.CDSCode\nWHERE frpm.\"District Name\" = 'Fresno County Office of Education'\n  AND frpm.\"Charter School (Y/N)\" = 1\n  AND schools.Zip IS NOT NULL\nORDER BY schools.Zip",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "What is the unabbreviated mailing street address of the school with the highest FRPM count for K-12 students?",
+      "sql": "SELECT s.MailStreet\nFROM frpm AS f\nJOIN schools AS s ON f.CDSCode = s.CDSCode\nWHERE f.\"FRPM Count (K-12)\" IS NOT NULL\nORDER BY f.\"FRPM Count (K-12)\" DESC, f.CDSCode ASC\nLIMIT 1",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "Please list the phone numbers of the direct charter-funded schools that are opened after 2000/1/1.\n（已知业务知识：Charter schools refers to `Charter School (Y/N)` = 1 in the frpm）",
+      "sql": "SELECT DISTINCT s.Phone\nFROM schools AS s\nJOIN frpm AS f\n  ON s.CDSCode = f.CDSCode\nWHERE f.\"Charter School (Y/N)\" = 1\n  AND f.\"Charter Funding Type\" = 'Directly funded'\n  AND s.OpenDate > '2000-01-01'\nORDER BY s.Phone",
+      "correct": false,
+      "reason": "行数不同：624 vs 751"
+    },
+    {
+      "question": "How many schools with an average score in Math greater than 400 in the SAT test are exclusively virtual?\n（已知业务知识：Exclusively virtual refers to Virtual = 'F'）",
+      "sql": "SELECT COUNT(DISTINCT ss.cds) AS school_count\nFROM satscores AS ss\nJOIN schools AS sc\n  ON ss.cds = sc.CDSCode\nWHERE sc.Virtual = 'F'\n  AND ss.AvgScrMath > 400",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "Among the schools with the SAT test takers of over 500, please list the schools that are magnet schools or offer a magnet program.\n（已知业务知识：Magnet schools or offer a magnet program means that Magnet = 1）",
+      "sql": "SELECT DISTINCT schools.School\nFROM satscores\nJOIN schools ON satscores.cds = schools.CDSCode\nWHERE satscores.NumTstTakr > 500\n  AND schools.Magnet = 1\nORDER BY schools.School",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "What is the phone number of the school that has the highest number of test takers with an SAT score of over 1500?",
+      "sql": "SELECT schools.Phone\nFROM satscores\nJOIN schools ON schools.CDSCode = satscores.cds\nORDER BY satscores.NumGE1500 DESC, satscores.cds ASC\nLIMIT 1",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "What is the number of SAT test takers of the schools with the highest FRPM count for K-12 students?",
+      "sql": "SELECT s.NumTstTakr\nFROM frpm AS f\nJOIN satscores AS s\n  ON s.cds = f.CDSCode\nORDER BY f.\"FRPM Count (K-12)\" DESC, f.CDSCode ASC\nLIMIT 1",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "Among the schools with the average score in Math over 560 in the SAT test, how many schools are directly charter-funded?",
+      "sql": "SELECT COUNT(DISTINCT s.CDSCode)\nFROM schools AS s\nJOIN satscores AS sat ON s.CDSCode = sat.cds\nWHERE sat.AvgScrMath > 560\n  AND s.FundingType = 'Directly funded'",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "For the school with the highest average score in Reading in the SAT test, what is its FRPM count for students aged 5-17?",
+      "sql": "WITH top_reading_school AS (\n  SELECT s.cds, s.AvgScrRead\n  FROM satscores AS s\n  WHERE s.AvgScrRead IS NOT NULL\n    AND EXISTS (\n      SELECT 1\n      FROM frpm AS f\n      WHERE TRIM(f.CDSCode) = TRIM(s.cds)\n    )\n  ORDER BY s.AvgScrRead DESC, s.cds ASC\n  LIMIT 1\n)\nSELECT f.\"FRPM Count (Ages 5-17)\"\nFROM frpm AS f\nJOIN top_reading_school AS t\n  ON TRIM(f.CDSCode) = TRIM(t.cds)\nWHERE f.\"FRPM Count (Ages 5-17)\" IS NOT NULL\nORDER BY f.\"Academic Year\" DESC, f.CDSCode ASC\nLIMIT 1",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "Please list the codes of the schools with a total enrollment of over 500.\n（已知业务知识：Total enrollment can be represented by `Enrollment (K-12)` + `Enrollment (Ages 5-17)`）",
+      "sql": "SELECT DISTINCT \"CDSCode\"\nFROM frpm\nWHERE (\"Enrollment (K-12)\" + \"Enrollment (Ages 5-17)\") > 500\nORDER BY \"CDSCode\"",
+      "correct": true,
+      "reason": "正确"
+    }
+  ]
+}

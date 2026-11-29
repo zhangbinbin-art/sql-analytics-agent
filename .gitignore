@@ -11,3 +11,10 @@ _tmp/
 .venv/
 vendor/
 traces/*.jsonl
+data/.cache/
+
+# BIRD 数据集（330MB，用 python tools/fetch_bird.py 重新下载）
+data/bird/
+
+# 运行日志
+*.log

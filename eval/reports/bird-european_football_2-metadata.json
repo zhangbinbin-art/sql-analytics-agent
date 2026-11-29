@@ -1,0 +1,1052 @@
+{
+  "database": "european_football_2",
+  "rules": [],
+  "tables": {
+    "Player_Attributes": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "comment": "the unique id for players"
+        },
+        {
+          "name": "player_fifa_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the player fifa api"
+        },
+        {
+          "name": "player_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the player api"
+        },
+        {
+          "name": "date",
+          "type": "TEXT",
+          "comment": "date（取值说明：e.g. 2016-02-18 00:00:00）"
+        },
+        {
+          "name": "overall_rating",
+          "type": "INTEGER",
+          "comment": "the overall rating of the player（取值说明：commonsense reasoning: \nThe rating is between 0-100 which is calculated by FIFA.\n Higher overall rating means the player has a stronger overall strength.）"
+        },
+        {
+          "name": "potential",
+          "type": "INTEGER",
+          "comment": "potential of the player（取值说明：commonsense reasoning: \nThe potential score is between 0-100 which is calculated by FIFA.\n Higher potential score means that the player has more potential）"
+        },
+        {
+          "name": "preferred_foot",
+          "type": "TEXT",
+          "comment": "the player's preferred foot when attacking（取值说明：right/ left）"
+        },
+        {
+          "name": "attacking_work_rate",
+          "type": "TEXT",
+          "comment": "the player's attacking work rate（取值说明：commonsense reasoning: \n high: implies that the player is going to be in all of your attack moves\n medium: implies that the player will select the attack action）"
+        },
+        {
+          "name": "defensive_work_rate",
+          "type": "TEXT",
+          "comment": "the player's defensive work rate（取值说明：commonsense reasoning: \n high: remain in his position and defense while the team attacks \n medium: implies that the player will select the defensive actions he ）"
+        },
+        {
+          "name": "crossing",
+          "type": "INTEGER",
+          "comment": "the player's crossing score（取值说明：commonsense reasoning: \nCross is a long pass into the opponent's goal towards the header of sixth-yard teammate.\n The crossing score is between 0-100 which meas）"
+        },
+        {
+          "name": "finishing",
+          "type": "INTEGER",
+          "comment": "the player's finishing rate（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "heading_accuracy",
+          "type": "INTEGER",
+          "comment": "the player's heading accuracy（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "short_passing",
+          "type": "INTEGER",
+          "comment": "the player's short passing score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "volleys",
+          "type": "INTEGER",
+          "comment": "the player's volley score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "dribbling",
+          "type": "INTEGER",
+          "comment": "the player's dribbling score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "curve",
+          "type": "INTEGER",
+          "comment": "the player's curve score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "free_kick_accuracy",
+          "type": "INTEGER",
+          "comment": "the player's free kick accuracy（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "long_passing",
+          "type": "INTEGER",
+          "comment": "the player's long passing score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "ball_control",
+          "type": "INTEGER",
+          "comment": "the player's ball control score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "acceleration",
+          "type": "INTEGER",
+          "comment": "the player's acceleration score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "sprint_speed",
+          "type": "INTEGER",
+          "comment": "the player's sprint speed（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "agility",
+          "type": "INTEGER",
+          "comment": "the player's agility（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "reactions",
+          "type": "INTEGER",
+          "comment": "the player's reactions score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "balance",
+          "type": "INTEGER",
+          "comment": "the player's balance score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "shot_power",
+          "type": "INTEGER",
+          "comment": "the player's shot power（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "jumping",
+          "type": "INTEGER",
+          "comment": "the player's jumping score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "stamina",
+          "type": "INTEGER",
+          "comment": "the player's stamina score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "strength",
+          "type": "INTEGER",
+          "comment": "the player's strength score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "long_shots",
+          "type": "INTEGER",
+          "comment": "the player's long shots score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "aggression",
+          "type": "INTEGER",
+          "comment": "the player's aggression score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "interceptions",
+          "type": "INTEGER",
+          "comment": "the player's interceptions score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "positioning",
+          "type": "INTEGER",
+          "comment": "the player's \npositioning score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "vision",
+          "type": "INTEGER",
+          "comment": "the player's vision score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "penalties",
+          "type": "INTEGER",
+          "comment": "the player's penalties score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "marking",
+          "type": "INTEGER",
+          "comment": "the player's markingscore（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "standing_tackle",
+          "type": "INTEGER",
+          "comment": "the player's standing tackle score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "sliding_tackle",
+          "type": "INTEGER",
+          "comment": "the player's sliding tackle score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "gk_diving",
+          "type": "INTEGER",
+          "comment": "the player's goalkeep diving score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "gk_handling",
+          "type": "INTEGER",
+          "comment": "the player's goalkeep diving score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "gk_kicking",
+          "type": "INTEGER",
+          "comment": "the player's goalkeep kicking score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "gk_positioning",
+          "type": "INTEGER",
+          "comment": "the player's goalkeep positioning score（取值说明：0-100 which is calculated by FIFA）"
+        },
+        {
+          "name": "gk_reflexes",
+          "type": "INTEGER",
+          "comment": "the player's goalkeep reflexes score（取值说明：0-100 which is calculated by FIFA）"
+        }
+      ]
+    },
+    "Player": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "comment": "the unique id for players"
+        },
+        {
+          "name": "player_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the player api"
+        },
+        {
+          "name": "player_name",
+          "type": "TEXT",
+          "comment": "player name"
+        },
+        {
+          "name": "player_fifa_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the player fifa api"
+        },
+        {
+          "name": "birthday",
+          "type": "TEXT",
+          "comment": "the player's birthday（取值说明：e.g. 1992-02-29 00:00:00 \ncommonsense reasoning: \nPlayer A is older than player B means that A's birthday is earlier than B's）"
+        },
+        {
+          "name": "height",
+          "type": "INTEGER",
+          "comment": "the player's height"
+        },
+        {
+          "name": "weight",
+          "type": "INTEGER",
+          "comment": "the player's weight"
+        }
+      ]
+    },
+    "League": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "comment": "the unique id for leagues"
+        },
+        {
+          "name": "country_id",
+          "type": "INTEGER",
+          "comment": "the unique id for countries"
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "comment": "league name"
+        }
+      ]
+    },
+    "Country": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "comment": "the unique id for countries"
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "comment": "country name"
+        }
+      ]
+    },
+    "Team": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "comment": "the unique id for teams"
+        },
+        {
+          "name": "team_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the team api"
+        },
+        {
+          "name": "team_fifa_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the team fifa api"
+        },
+        {
+          "name": "team_long_name",
+          "type": "TEXT",
+          "comment": "the team's long name"
+        },
+        {
+          "name": "team_short_name",
+          "type": "TEXT",
+          "comment": "the team's short name"
+        }
+      ]
+    },
+    "Team_Attributes": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "comment": "the unique id for teams"
+        },
+        {
+          "name": "team_fifa_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the team fifa api"
+        },
+        {
+          "name": "team_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the team api"
+        },
+        {
+          "name": "date",
+          "type": "TEXT",
+          "comment": "Date（取值说明：e.g. 2010-02-22 00:00:00）"
+        },
+        {
+          "name": "buildUpPlaySpeed",
+          "type": "INTEGER",
+          "comment": "the speed in which attacks are put together（取值说明：the score which is between 1-00 to measure the team's attack speed）"
+        },
+        {
+          "name": "buildUpPlaySpeedClass",
+          "type": "TEXT",
+          "comment": "the speed class（取值说明：commonsense reasoning: \n Slow: 1-33\n Balanced: 34-66\n Fast: 66-100）"
+        },
+        {
+          "name": "buildUpPlayDribbling",
+          "type": "INTEGER",
+          "comment": "the tendency/ frequency of dribbling"
+        },
+        {
+          "name": "buildUpPlayDribblingClass",
+          "type": "TEXT",
+          "comment": "the dribbling class（取值说明：commonsense reasoning: \n Little: 1-33\n Normal: 34-66\n Lots: 66-100）"
+        },
+        {
+          "name": "buildUpPlayPassing",
+          "type": "INTEGER",
+          "comment": "affects passing distance and support from teammates"
+        },
+        {
+          "name": "buildUpPlayPassingClass",
+          "type": "TEXT",
+          "comment": "the passing class（取值说明：commonsense reasoning: \n Short: 1-33\n Mixed: 34-66\n Long: 66-100）"
+        },
+        {
+          "name": "buildUpPlayPositioningClass",
+          "type": "TEXT",
+          "comment": "A team's freedom of movement in the 1st two thirds of the pitch（取值说明：Organised / Free Form）"
+        },
+        {
+          "name": "chanceCreationPassing",
+          "type": "INTEGER",
+          "comment": "Amount of risk in pass decision and run support"
+        },
+        {
+          "name": "chanceCreationPassingClass",
+          "type": "TEXT",
+          "comment": "the chance creation passing class（取值说明：commonsense reasoning: \n Safe: 1-33\n Normal: 34-66\n Risky: 66-100）"
+        },
+        {
+          "name": "chanceCreationCrossing",
+          "type": "INTEGER",
+          "comment": "The tendency / frequency of crosses into the box"
+        },
+        {
+          "name": "chanceCreationCrossingClass",
+          "type": "TEXT",
+          "comment": "the chance creation crossing class（取值说明：commonsense reasoning: \n Little: 1-33\n Normal: 34-66\n Lots: 66-100）"
+        },
+        {
+          "name": "chanceCreationShooting",
+          "type": "INTEGER",
+          "comment": "The tendency / frequency of shots taken"
+        },
+        {
+          "name": "chanceCreationShootingClass",
+          "type": "TEXT",
+          "comment": "the chance creation shooting class（取值说明：commonsense reasoning: \n Little: 1-33\n Normal: 34-66\n Lots: 66-100）"
+        },
+        {
+          "name": "chanceCreationPositioningClass",
+          "type": "TEXT",
+          "comment": "A teams freedom of movement in the final third of the pitch（取值说明：Organised / Free Form）"
+        },
+        {
+          "name": "defencePressure",
+          "type": "INTEGER",
+          "comment": "Affects how high up the pitch the team will start pressuring"
+        },
+        {
+          "name": "defencePressureClass",
+          "type": "TEXT",
+          "comment": "the defence pressure class（取值说明：commonsense reasoning: \n Deep: 1-33\n Medium: 34-66\n High: 66-100）"
+        },
+        {
+          "name": "defenceAggression",
+          "type": "INTEGER",
+          "comment": "Affect the teams approach to tackling the ball possessor"
+        },
+        {
+          "name": "defenceAggressionClass",
+          "type": "TEXT",
+          "comment": "the defence aggression class（取值说明：commonsense reasoning: \n Contain: 1-33\n Press: 34-66\n Double: 66-100）"
+        },
+        {
+          "name": "defenceTeamWidth",
+          "type": "INTEGER",
+          "comment": "Affects how much the team will shift to the ball side"
+        },
+        {
+          "name": "defenceTeamWidthClass",
+          "type": "TEXT",
+          "comment": "the defence team width class（取值说明：commonsense reasoning: \n Narrow: 1-33\n Normal: 34-66\n Wide: 66-100）"
+        },
+        {
+          "name": "defenceDefenderLineClass",
+          "type": "TEXT",
+          "comment": "Affects the shape and strategy of the defence（取值说明：Cover/ Offside Trap）"
+        }
+      ]
+    },
+    "Match": {
+      "comment": "",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "comment": "the unique id for matches"
+        },
+        {
+          "name": "country_id",
+          "type": "INTEGER",
+          "comment": "country id"
+        },
+        {
+          "name": "league_id",
+          "type": "INTEGER",
+          "comment": "league id"
+        },
+        {
+          "name": "season",
+          "type": "TEXT",
+          "comment": "the season of the match"
+        },
+        {
+          "name": "stage",
+          "type": "INTEGER",
+          "comment": "the stage of the match"
+        },
+        {
+          "name": "date",
+          "type": "TEXT",
+          "comment": "the date of the match（取值说明：e.g. 2008-08-17 00:00:00）"
+        },
+        {
+          "name": "match_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the match api"
+        },
+        {
+          "name": "home_team_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the home team api"
+        },
+        {
+          "name": "away_team_api_id",
+          "type": "INTEGER",
+          "comment": "the id of the away team api"
+        },
+        {
+          "name": "home_team_goal",
+          "type": "INTEGER",
+          "comment": "the goal of the home team"
+        },
+        {
+          "name": "away_team_goal",
+          "type": "INTEGER",
+          "comment": "the goal of the away team"
+        },
+        {
+          "name": "home_player_X1",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X2",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X3",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X4",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X5",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X6",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X7",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X8",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X9",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X10",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_X11",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X1",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X2",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X3",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X4",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X5",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X6",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X7",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X8",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X9",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X10",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_X11",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y1",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y2",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y3",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y4",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y5",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y6",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y7",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y8",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y9",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y10",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_Y11",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y1",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y2",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y3",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y4",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y5",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y6",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y7",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y8",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y9",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y10",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_Y11",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_1",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_2",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_3",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_4",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_5",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_6",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_7",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_8",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_9",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_10",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "home_player_11",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_1",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_2",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_3",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_4",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_5",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_6",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_7",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_8",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_9",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_10",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "away_player_11",
+          "type": "INTEGER",
+          "comment": ""
+        },
+        {
+          "name": "goal",
+          "type": "TEXT",
+          "comment": "the goal of the match"
+        },
+        {
+          "name": "shoton",
+          "type": "TEXT",
+          "comment": "the shot on goal of the match（取值说明：commonsense reasoning: \nA shot on goal is a shot that enters the goal or would have entered the goal if it had not been blocked by the goalkeeper or another def）"
+        },
+        {
+          "name": "shotoff",
+          "type": "TEXT",
+          "comment": "the shot off goal of the match, which is the opposite of shot on"
+        },
+        {
+          "name": "foulcommit",
+          "type": "TEXT",
+          "comment": "the fouls occurred in the match"
+        },
+        {
+          "name": "card",
+          "type": "TEXT",
+          "comment": "the cards given in the match"
+        },
+        {
+          "name": "cross",
+          "type": "TEXT",
+          "comment": "Balls sent into the opposition team's area from a wide position in the match"
+        },
+        {
+          "name": "corner",
+          "type": "TEXT",
+          "comment": "Ball goes out of play for a corner kick in the match"
+        },
+        {
+          "name": "possession",
+          "type": "TEXT",
+          "comment": "The duration from a player taking over the ball in the match"
+        },
+        {
+          "name": "B365H",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "B365D",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "B365A",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "BWH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "BWD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "BWA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "IWH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "IWD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "IWA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "LBH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "LBD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "LBA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "PSH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "PSD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "PSA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "WHH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "WHD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "WHA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "SJH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "SJD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "SJA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "VCH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "VCD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "VCA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "GBH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "GBD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "GBA",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "BSH",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "BSD",
+          "type": "REAL",
+          "comment": ""
+        },
+        {
+          "name": "BSA",
+          "type": "REAL",
+          "comment": ""
+        }
+      ]
+    }
+  },
+  "metrics": [],
+  "few_shots": []
+}

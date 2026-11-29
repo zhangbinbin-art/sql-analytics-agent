@@ -15,6 +15,8 @@ import time
 from dataclasses import dataclass, field
 
 from . import repair
+from .advice import diagnose_empty
+from .chart import recommend as recommend_chart
 from .clarify import Clarification, detect as detect_clarification
 from .config import ROOT, Config
 from .execute import QueryResult, connect_ro, run
@@ -48,16 +50,20 @@ class Answer:
     checks: list[dict] = field(default_factory=list)
     trace_id: str = ""
     usage: dict = field(default_factory=dict)
+    chart: dict | None = None
+    advice: list[str] = field(default_factory=list)
+    cached: bool = False
 
 
 class SqlAgent:
     def __init__(self, cfg: Config, catalog: Catalog,
-                 value_index: dict, llm=None):
+                 value_index: dict, llm=None, cache=None, system_prompt: str | None = None):
         self.cfg = cfg
         self.catalog = catalog
         self.value_index = value_index
         self.llm = llm or make_llm(cfg)
-        self.system_prompt = load_system_prompt()
+        self.cache = cache
+        self.system_prompt = system_prompt or load_system_prompt()
 
     # ------------------------------------------------------------------
     def ask(self, question: str, history: list[dict] | None = None) -> Answer:
@@ -129,6 +135,27 @@ class SqlAgent:
 
         conn = connect_ro(self.cfg.db_path)
         try:
+            # ---- 语义缓存：相似问题直接复用上次的 SQL，省掉一次模型调用 ----
+            if self.cache is not None:
+                hit = self.cache.get(question)
+                if hit and validate(hit, conn) is None:
+                    try:
+                        cached_result = run(conn, hit, self.cfg.max_rows, self.cfg.timeout_s)
+                    except sqlite3.Error:
+                        cached_result = None
+                    if cached_result is not None:
+                        answer.sql = hit
+                        answer.result = cached_result
+                        answer.cached = True
+                        answer.attempts = 0
+                        answer.summary = _template_summary(cached_result)
+                        self._enrich(answer, conn)
+                        if tracer:
+                            tracer.log("cache_hit", sql=hit)
+                        if emit:
+                            emit("stage", name="cache")
+                        return self._finish(answer, started)
+
             prompt = build_user_prompt(question, retrieval, self.catalog,
                                        tables=tables,
                                        include_rules=self.cfg.use_rules,
@@ -229,6 +256,10 @@ class SqlAgent:
                 )
                 return self._finish(answer, started)
 
+            if self.cache is not None and answer.sql:
+                self.cache.put(question, answer.sql)
+
+            self._enrich(answer, conn)
             answer.summary = self._summarize(answer)
             return self._finish(answer, started)
         finally:
@@ -252,6 +283,18 @@ class SqlAgent:
         usage = getattr(self.llm, "last_usage", None) or {}
         for key in ("prompt_tokens", "completion_tokens"):
             answer.usage[key] = answer.usage.get(key, 0) + int(usage.get(key, 0) or 0)
+
+    def _enrich(self, answer: Answer, conn) -> None:
+        """结果为空给改进建议，有数据给图表建议。两条路径（缓存/正常）共用。"""
+        result = answer.result
+        if result is None:
+            return
+        all_null = result.row_count == 1 and all(v is None for v in result.rows[0])
+        if result.row_count == 0 or all_null:
+            answer.advice = diagnose_empty(answer.sql or "", conn,
+                                           self.catalog, self.value_index)
+        else:
+            answer.chart = recommend_chart(result.columns, result.rows)
 
     def _summarize(self, answer: Answer) -> str:
         result = answer.result

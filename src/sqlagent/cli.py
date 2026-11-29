@@ -44,6 +44,17 @@ def _print_table(columns: list[str], rows: list[tuple]) -> None:
         print("  " + " | ".join(t.ljust(widths[i])[:28] for i, t in enumerate(line)))
 
 
+def _make_cache(cfg, disabled: bool):
+    if disabled:
+        return None
+    from .cache import SqlCache, metadata_hash
+    try:
+        return SqlCache(ROOT / "data" / ".cache" / f"{cfg.source}.json",
+                        metadata_hash(cfg.metadata_path))
+    except Exception:
+        return None
+
+
 def _check(cfg) -> int:
     """模型连通性自检：验证 Key、地址、模型名、返回格式四件事。"""
     from .llm import extract_sql, make_llm
@@ -146,16 +157,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--serve", action="store_true", help="启动 Web 界面")
     parser.add_argument("--port", type=int, default=8000, help="Web 端口")
     parser.add_argument("--db", default=None, help="数据库路径")
+    parser.add_argument("--source", default=None, help="数据源名（见 datasources.json）")
     parser.add_argument("--show-tables", action="store_true", help="只打印召回到的表")
     parser.add_argument("--raw", action="store_true", help="打印模型原始输出（排查格式问题用）")
     parser.add_argument("--check", action="store_true", help="模型连通性自检（填完 Key 先跑这个）")
     parser.add_argument("--no-clarify", action="store_true", help="跳过歧义澄清，直接按默认口径生成")
     parser.add_argument("--no-trace", action="store_true", help="不写 trace 文件")
     parser.add_argument("--chat", action="store_true", help="多轮模式：记住上一轮，支持「那去年呢」这类追问")
+    parser.add_argument("--no-cache", action="store_true", help="关闭语义缓存")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出")
     args = parser.parse_args(argv)
 
-    cfg = load_config(mock=True if args.mock else None, db_path=args.db)
+    cfg = load_config(mock=True if args.mock else None, db_path=args.db,
+                      source=args.source)
     if args.no_clarify:
         from dataclasses import replace
         cfg = replace(cfg, clarify=False)
@@ -182,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         conn.close()
 
-    agent = SqlAgent(cfg, catalog, value_index)
+    agent = SqlAgent(cfg, catalog, value_index, cache=_make_cache(cfg, args.no_cache))
 
     if args.chat:
         return _chat(agent)
@@ -235,7 +249,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n结论   {answer.summary}\n")
         return 0
 
-    print(f"\nSQL    ({answer.llm}, {answer.elapsed_ms:.0f}ms, 共 {answer.attempts} 轮)")
+    mark = "，缓存命中" if answer.cached else f"，共 {answer.attempts} 轮"
+    print(f"\nSQL    ({answer.llm}, {answer.elapsed_ms:.0f}ms{mark})")
     for item in answer.failures:
         print(f"修复   第 {item['attempt']} 轮 [{item['code']}] {item['message'][:100]}")
     for line in (answer.sql or "").splitlines():
@@ -250,6 +265,13 @@ def main(argv: list[str] | None = None) -> int:
         _print_table(answer.result.columns, answer.result.rows)
 
     print(f"\n结论   {answer.summary}")
+    if answer.advice:
+        print("诊断   结果为空，可能的原因：")
+        for tip in answer.advice:
+            print(f"       - {tip}")
+    if answer.chart:
+        kind = {"line": "折线图", "bar": "条形图", "pie": "饼图"}.get(answer.chart["type"], "")
+        print(f"图表   建议用{kind}（{answer.chart['x']} → {answer.chart['y']}）")
     usage = answer.usage or {}
     if usage.get("total_tokens"):
         print(f"用量   {usage['total_tokens']} tokens（输入 {usage.get('prompt_tokens', 0)} / "

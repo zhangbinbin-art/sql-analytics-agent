@@ -50,6 +50,9 @@ def _payload(answer: Answer) -> dict:
         "understanding": answer.understanding,
         "checks": answer.checks,
         "usage": answer.usage,
+        "chart": answer.chart,
+        "advice": answer.advice,
+        "cached": answer.cached,
         "attempts": answer.attempts,
         "failures": answer.failures,
         "unsupported": answer.unsupported,
@@ -94,6 +97,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, b"missing web/index.html", "text/plain; charset=utf-8")
                 return
             self._send(200, INDEX_PATH.read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/api/sources":
+            from .config import load_sources
+            self._json(200, {"ok": True, "sources": load_sources(),
+                             "current": self.agent.cfg.source if self.agent else ""})
         elif self.path == "/api/health":
             self._json(200, {"ok": True,
                              "model": self.agent.llm.name if self.agent else "",
@@ -165,10 +172,19 @@ def serve(cfg: Config, port: int = 8000, host: str = "127.0.0.1") -> int:
     finally:
         conn.close()
 
-    Handler.agent = SqlAgent(cfg, catalog, value_index)
+    cache = None
+    try:
+        from .cache import SqlCache, metadata_hash
+        cache = SqlCache(ROOT / "data" / ".cache" / f"{cfg.source}.json",
+                         metadata_hash(cfg.metadata_path))
+    except Exception:
+        cache = None
+
+    Handler.agent = SqlAgent(cfg, catalog, value_index, cache=cache)
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"\n  Text-to-SQL Agent 已启动: http://{host}:{port}")
-    print(f"  模型: {Handler.agent.llm.name}   数据库: {cfg.db_path.name}")
+    print(f"  数据源: {cfg.source}   模型: {Handler.agent.llm.name}")
+    print(f"  数据库: {cfg.db_path.name}   缓存: {cache.size if cache else 0} 条")
     print("  按 Ctrl+C 停止\n")
     try:
         server.serve_forever()

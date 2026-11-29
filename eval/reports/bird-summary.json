@@ -1,0 +1,327 @@
+{
+  "total": 48,
+  "passed": 22,
+  "ex": 0.4583333333333333,
+  "per_db": [
+    {
+      "db_id": "financial",
+      "total": 12,
+      "passed": 6,
+      "ex": 0.5,
+      "details": [
+        {
+          "question": "How many accounts who choose issuance after transaction are staying in East Bohemia region?\n（已知业务知识：A3 contains the data of region; 'POPLATEK PO OBRATU' represents for 'issuance after transaction'.）",
+          "sql": "SELECT COUNT(DISTINCT a.account_id) AS account_count\nFROM account a\nJOIN district d ON a.district_id = d.district_id\nWHERE a.frequency = 'poplatek po obratu'\n  AND d.A3 = 'east bohemia'",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "How many accounts who have region in Prague are eligible for loans?\n（已知业务知识：A3 contains the data of region）",
+          "sql": "SELECT COUNT(DISTINCT a.account_id) AS account_count\nFROM account a\nJOIN district d ON a.district_id = d.district_id\nJOIN loan l ON a.account_id = l.account_id\nWHERE d.A3 = 'prague'\n  AND l.status IN ('A', 'C')",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "The average unemployment ratio of 1995 and 1996, which one has higher percentage?\n（已知业务知识：A12 refers to unemploymant rate 1995; A13 refers to unemploymant rate 1996）",
+          "sql": "SELECT CASE WHEN AVG(A12) > AVG(A13) THEN '1995' ELSE '1996' END AS higher_year\nFROM district",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "List out the no. of districts that have female average salary is more than 6000 but less than 10000?\n（已知业务知识：A11 refers to average salary; Female mapps to gender = 'F'）",
+          "sql": "SELECT COUNT(DISTINCT d.district_id)\nFROM district d\nJOIN client c ON d.district_id = c.district_id\nWHERE c.gender = 'F'\n  AND d.A11 > 6000\n  AND d.A11 < 10000",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "How many male customers who are living in North Bohemia have average salary greater than 8000?\n（已知业务知识：Male means that gender = 'M'; A3 refers to region; A11 pertains to average salary.）",
+          "sql": "SELECT COUNT(DISTINCT c.client_id) AS male_customer_count\nFROM client c\nJOIN district d ON c.district_id = d.district_id\nWHERE c.gender = 'M'\n  AND LOWER(d.A3) = 'north bohemia'\n  AND d.A11 > 8000",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "List out the account numbers of female clients who are oldest and has lowest average salary, calculate the gap between this lowest average salary with the highest average salary?\n（已知业务知识：Female means gender = 'F'; A11 refers to average salary; Gap = highest average salary - lowest average salary; If the person A's birthdate > B's birthdate, it means that person B is order than person A.）",
+          "sql": "WITH female_accounts AS (\n    SELECT\n        a.account_id,\n        c.birth_date,\n        d.A11\n    FROM client c\n    JOIN disp dp\n        ON c.client_id = dp.client_id\n    JOIN account a\n        ON dp.account_id = a.account_id\n    JOIN district d\n        ON c.district_id = d.district_id\n    WHERE c.gender = 'F'\n),\nranked AS (\n    SELECT\n        account_id,\n        A11,\n        RANK() OVER (ORDER BY birth_date ASC, A11 ASC) AS rnk\n    FROM female_accounts\n),\nselected AS (\n    SELECT DISTINCT\n        account_id,\n        A11\n    FROM ranked\n    WHERE rnk = 1\n)\nSELECT\n    account_id,\n    ROUND((SELECT MAX(A11) FROM district) - A11, 2) AS gap\nFROM selected\nORDER BY account_id",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "List out the account numbers of clients who are youngest and have highest average salary?\n（已知业务知识：If the person A's birthdate < B's birthdate, it means that person B is younger than person A; A11 refers to average salary）",
+          "sql": "SELECT DISTINCT a.account_id\nFROM account a\nJOIN district di ON a.district_id = di.district_id\nJOIN disp d ON a.account_id = d.account_id\nJOIN client c ON d.client_id = c.client_id\nWHERE c.birth_date = (SELECT MAX(c2.birth_date) FROM client c2)\n  AND di.A11 = (SELECT MAX(di2.A11) FROM district di2)\nORDER BY a.account_id",
+          "correct": false,
+          "reason": "行数不同：0 vs 1"
+        },
+        {
+          "question": "How many customers who choose statement of weekly issuance are Owner?\n（已知业务知识：'POPLATEK TYDNE' stands for weekly issuance）",
+          "sql": "SELECT COUNT(DISTINCT d.client_id) AS customer_count\nFROM disp d\nJOIN account a ON d.account_id = a.account_id\nWHERE UPPER(a.frequency) = 'POPLATEK TYDNE'\n  AND LOWER(d.type) = 'owner'",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "List out the id number of client who choose statement of issuance after transaction are Disponent?\n（已知业务知识：'POPLATEK PO OBRATU' stands for issuance after transaction）",
+          "sql": "SELECT DISTINCT d.client_id\nFROM disp AS d\nJOIN account AS a\n  ON d.account_id = a.account_id\nWHERE UPPER(TRIM(a.frequency)) = 'POPLATEK PO OBRATU'\n  AND UPPER(TRIM(d.type)) = 'DISPONENT'\nORDER BY d.client_id",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Among the accounts who have approved loan date in 1997, list out the accounts that have the lowest approved amount and choose weekly issuance statement.\n（已知业务知识：'POPLATEK TYDNE' stands for weekly issuance）",
+          "sql": "WITH d AS (\n    SELECT\n        l.account_id,\n        l.amount,\n        REPLACE(REPLACE(CAST(l.date AS TEXT), '-', ''), '/', '') AS ds\n    FROM loan l\n),\nloans_1997 AS (\n    SELECT account_id, amount\n    FROM d\n    WHERE (length(ds) = 8 AND substr(ds, 1, 4) = '1997')\n       OR (length(ds) = 6 AND substr(ds, 1, 2) = '97')\n)\nSELECT DISTINCT a.account_id\nFROM account a\nJOIN loans_1997 l\n  ON l.account_id = a.account_id\nWHERE UPPER(TRIM(a.frequency)) = 'POPLATEK TYDNE'\n  AND l.amount = (SELECT MIN(amount) FROM loans_1997)\nORDER BY a.account_id",
+          "correct": false,
+          "reason": "行数不同：0 vs 1"
+        },
+        {
+          "question": "Among the accounts who have loan validity more than 12 months, list out the accounts that have the highest approved amount and have account opening date in 1993.\n（已知业务知识：Loan validity more than 12 months refers to duration > 12）",
+          "sql": "SELECT DISTINCT a.account_id\nFROM account a\nJOIN loan l ON a.account_id = l.account_id\nWHERE l.duration > 12\n  AND (substr(a.date, 1, 2) = '93' OR substr(a.date, 1, 4) = '1993')\n  AND l.amount = (\n      SELECT MAX(l2.amount)\n      FROM loan l2\n      JOIN account a2 ON a2.account_id = l2.account_id\n      WHERE l2.duration > 12\n        AND (substr(a2.date, 1, 2) = '93' OR substr(a2.date, 1, 4) = '1993')\n  )\nORDER BY a.account_id",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Among the account opened, how many female customers who were born before 1950 and stayed in Sokolov?\n（已知业务知识：Customers refer to clients; Female refers to gender = 'F'; Names of districts appear in column A2）",
+          "sql": "SELECT COUNT(DISTINCT c.client_id) AS customer_count\nFROM client c\nJOIN district d ON d.district_id = c.district_id\nJOIN disp dp ON dp.client_id = c.client_id\nJOIN account a ON a.account_id = dp.account_id\nWHERE c.gender = 'F'\n  AND c.birth_date < '1950-01-01'\n  AND d.A2 = 'sokolov'",
+          "correct": false,
+          "reason": "结果内容不一致"
+        }
+      ]
+    },
+    {
+      "db_id": "california_schools",
+      "total": 12,
+      "passed": 9,
+      "ex": 0.75,
+      "details": [
+        {
+          "question": "What is the highest eligible free rate for K-12 students in the schools in Alameda County?\n（已知业务知识：Eligible free rate for K-12 = `Free Meal Count (K-12)` / `Enrollment (K-12)`）",
+          "sql": "SELECT ROUND(MAX(100.0 * \"Free Meal Count (K-12)\" / \"Enrollment (K-12)\"), 2) AS highest_eligible_free_rate\nFROM frpm\nWHERE LOWER(\"County Name\") = 'alameda'\n  AND \"Enrollment (K-12)\" > 0\n  AND \"Free Meal Count (K-12)\" IS NOT NULL",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "Please list the lowest three eligible free rates for students aged 5-17 in continuation schools.\n（已知业务知识：Eligible free rates for students aged 5-17 = `Free Meal Count (Ages 5-17)` / `Enrollment (Ages 5-17)`）",
+          "sql": "SELECT ROUND(100.0 * f.\"Free Meal Count (Ages 5-17)\" / f.\"Enrollment (Ages 5-17)\", 2) AS eligible_free_rate\nFROM frpm AS f\nJOIN schools AS s ON f.CDSCode = s.CDSCode\nWHERE (f.\"School Type\" LIKE '%Continuation%' OR s.SOCType LIKE '%Continuation%')\n  AND f.\"Enrollment (Ages 5-17)\" > 0\n  AND f.\"Free Meal Count (Ages 5-17)\" IS NOT NULL\nORDER BY eligible_free_rate ASC, f.CDSCode ASC\nLIMIT 3",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "Please list the zip code of all the charter schools in Fresno County Office of Education.\n（已知业务知识：Charter schools refers to `Charter School (Y/N)` = 1 in the table fprm）",
+          "sql": "SELECT s.Zip\nFROM frpm AS f\nJOIN schools AS s ON f.CDSCode = s.CDSCode\nWHERE LOWER(f.\"District Name\") = 'fresno county office of education'\n  AND f.\"Charter School (Y/N)\" = 1\nORDER BY s.Zip",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "What is the unabbreviated mailing street address of the school with the highest FRPM count for K-12 students?",
+          "sql": "SELECT s.MailStreet\nFROM frpm AS f\nJOIN schools AS s ON s.CDSCode = f.CDSCode\nWHERE f.\"FRPM Count (K-12)\" IS NOT NULL\nORDER BY f.\"FRPM Count (K-12)\" DESC, s.CDSCode\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Please list the phone numbers of the direct charter-funded schools that are opened after 2000/1/1.\n（已知业务知识：Charter schools refers to `Charter School (Y/N)` = 1 in the frpm）",
+          "sql": "SELECT DISTINCT schools.Phone\nFROM frpm\nJOIN schools ON frpm.CDSCode = schools.CDSCode\nWHERE frpm.`Charter Funding Type` = 'Directly Funded'\n  AND schools.OpenDate > '2000-01-01'\nORDER BY schools.Phone",
+          "correct": false,
+          "reason": "行数不同：0 vs 751"
+        },
+        {
+          "question": "How many schools with an average score in Math greater than 400 in the SAT test are exclusively virtual?\n（已知业务知识：Exclusively virtual refers to Virtual = 'F'）",
+          "sql": "SELECT COUNT(DISTINCT schools.CDSCode) AS school_count\nFROM schools\nJOIN satscores ON schools.CDSCode = satscores.cds\nWHERE satscores.AvgScrMath > 400\n  AND schools.Virtual = 'F'",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Among the schools with the SAT test takers of over 500, please list the schools that are magnet schools or offer a magnet program.\n（已知业务知识：Magnet schools or offer a magnet program means that Magnet = 1）",
+          "sql": "SELECT DISTINCT sch.School\nFROM satscores AS sat\nJOIN schools AS sch\n  ON sat.cds = sch.CDSCode\nWHERE sat.NumTstTakr > 500\n  AND sch.Magnet = 1\nORDER BY sch.School ASC",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "What is the phone number of the school that has the highest number of test takers with an SAT score of over 1500?",
+          "sql": "SELECT s.Phone\nFROM satscores AS ss\nJOIN schools AS s\n  ON s.CDSCode = ss.cds\nORDER BY ss.NumGE1500 DESC, ss.cds ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "What is the number of SAT test takers of the schools with the highest FRPM count for K-12 students?",
+          "sql": "SELECT s.NumTstTakr\nFROM frpm AS f\nJOIN satscores AS s\n  ON s.cds = f.CDSCode\nORDER BY f.\"FRPM Count (K-12)\" DESC, s.cds ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Among the schools with the average score in Math over 560 in the SAT test, how many schools are directly charter-funded?",
+          "sql": "SELECT COUNT(DISTINCT s.cds)\nFROM satscores AS s\nJOIN frpm AS f\n  ON s.cds = f.CDSCode\nWHERE s.AvgScrMath > 560\n  AND f.\"Charter Funding Type\" = 'Directly funded'",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "For the school with the highest average score in Reading in the SAT test, what is its FRPM count for students aged 5-17?",
+          "sql": "SELECT f.\"FRPM Count (Ages 5-17)\"\nFROM frpm AS f\nJOIN satscores AS s ON f.CDSCode = s.cds\nORDER BY s.AvgScrRead DESC, s.cds ASC, f.\"Academic Year\" DESC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Please list the codes of the schools with a total enrollment of over 500.\n（已知业务知识：Total enrollment can be represented by `Enrollment (K-12)` + `Enrollment (Ages 5-17)`）",
+          "sql": "SELECT DISTINCT \"CDSCode\"\nFROM frpm\nWHERE COALESCE(\"Enrollment (K-12)\", 0) + COALESCE(\"Enrollment (Ages 5-17)\", 0) > 500\nORDER BY \"CDSCode\"",
+          "correct": true,
+          "reason": "正确"
+        }
+      ]
+    },
+    {
+      "db_id": "european_football_2",
+      "total": 12,
+      "passed": 4,
+      "ex": 0.3333333333333333,
+      "details": [
+        {
+          "question": "Which player has the highest overall rating? Indicate the player's api id.\n（已知业务知识：highest overall rating refers to MAX(overall_rating);）",
+          "sql": "SELECT pa.player_api_id\nFROM Player_Attributes pa\nORDER BY pa.overall_rating DESC, pa.player_api_id ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "What is the height of the tallest player? Indicate his name.\n（已知业务知识：tallest player refers to MAX(height);）",
+          "sql": "SELECT player_name, height\nFROM Player\nWHERE height = (SELECT MAX(height) FROM Player)\nORDER BY player_name ASC",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        },
+        {
+          "question": "What is the preferred foot when attacking of the player with the lowest potential?\n（已知业务知识：preferred foot when attacking refers to preferred_foot; lowest potential refers to MIN(potential);）",
+          "sql": "SELECT preferred_foot\nFROM Player_Attributes\nORDER BY potential ASC, player_api_id ASC, date ASC, id ASC\nLIMIT 1",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "Among the players with an overall rating between 60 to 65, how many players whose going to be in all of your attack moves instead of defensing?\n（已知业务知识：overall_rating > = 60 AND overall_rating < 65; players whose going to be in all of your attack moves instead of defensing refers to defensive_work_rate = 'low';）",
+          "sql": "SELECT COUNT(DISTINCT pa.player_api_id) AS player_count\nFROM Player_Attributes pa\nWHERE pa.overall_rating >= 60\n  AND pa.overall_rating < 65\n  AND pa.defensive_work_rate = 'low'",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "Who are the top 5 players who perform better in crossing actions? Indicate their player id.\n（已知业务知识：perform better in crossing actions refers to MAX(crossing)）",
+          "sql": "SELECT player_api_id, MAX(crossing) AS max_crossing\nFROM Player_Attributes\nGROUP BY player_api_id\nORDER BY max_crossing DESC, player_api_id ASC\nLIMIT 5",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        },
+        {
+          "question": "Give the name of the league had the most goals in the 2016 season?\n（已知业务知识：league that had the most goals refers to MAX(SUM(home_team_goal, away_team_goal)); 2016 season refers to season = '2015/2016';）",
+          "sql": "SELECT l.name\nFROM Match m\nJOIN League l ON m.league_id = l.id\nWHERE m.season = '2015/2016'\nGROUP BY l.id, l.name\nORDER BY SUM(COALESCE(m.home_team_goal, 0) + COALESCE(m.away_team_goal, 0)) DESC, l.name ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Which home team had lost the fewest matches in the 2016 season?\n（已知业务知识：home team lost the matches refers to SUBTRACT(home_team_goal, away_team_goal) < 0; 2016 season refers to season = '2015/2016';）",
+          "sql": "SELECT\n  t.team_long_name,\n  COUNT(*) AS losses\nFROM Match m\nJOIN Team t\n  ON m.home_team_api_id = t.team_api_id\nWHERE m.season = '2015/2016'\n  AND (m.home_team_goal - m.away_team_goal) < 0\nGROUP BY t.team_long_name\nORDER BY losses ASC, t.team_long_name ASC\nLIMIT 1",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        },
+        {
+          "question": "Indicate the full names of the top 10 players with the highest number of penalties.\n（已知业务知识：full name refers to player_name; players with highest number of penalties refers to MAX(penalties);）",
+          "sql": "SELECT p.player_name\nFROM Player p\nJOIN Player_Attributes pa\n  ON p.player_api_id = pa.player_api_id\nGROUP BY p.player_api_id, p.player_name\nORDER BY MAX(pa.penalties) DESC, p.player_name ASC\nLIMIT 10",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "In Scotland Premier League, which away team won the most during the 2010 season?\n（已知业务知识：Final result should return the Team.team_long_name; Scotland Premier League refers to League.name = 'Scotland Premier League'; away team refers to away_team_api_id; away team that won the most refers to MAX(SUBTRACT(away_team_goal, home_team_goal) > 0); 2010 season refers to season = '2009/2010'; won the most refers to MAX(COUNT(*));）",
+          "sql": "SELECT t.team_long_name\nFROM Match m\nJOIN League l ON m.league_id = l.id\nJOIN Team t ON m.away_team_api_id = t.team_api_id\nWHERE LOWER(l.name) = 'scotland premier league'\n  AND m.season = '2009/2010'\n  AND m.away_team_goal > m.home_team_goal\nGROUP BY t.team_long_name\nORDER BY COUNT(*) DESC, t.team_long_name ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "What are the speed in which attacks are put together of the top 4 teams with the highest build Up Play Speed?\n（已知业务知识：speed in which attacks are put together refers to buildUpPlaySpeed;highest build up play speed refers to MAX(buildUpPlaySpeed)）",
+          "sql": "SELECT t.team_long_name, MAX(ta.buildUpPlaySpeed) AS buildUpPlaySpeed\nFROM Team_Attributes ta\nJOIN Team t ON ta.team_api_id = t.team_api_id\nWHERE ta.buildUpPlaySpeed IS NOT NULL\nGROUP BY t.id, t.team_long_name\nORDER BY buildUpPlaySpeed DESC, t.team_long_name ASC\nLIMIT 4",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        },
+        {
+          "question": "Give the name of the league had the most matches end as draw in the 2016 season?\n（已知业务知识：most matches end as draw refers to MAX(SUM(home_team_goal = away_team_goal)); 2016 season refers to season = '2015/2016';）",
+          "sql": "SELECT l.name\nFROM Match m\nJOIN League l ON m.league_id = l.id\nWHERE m.season = '2015/2016'\nGROUP BY l.id, l.name\nORDER BY SUM(CASE WHEN m.home_team_goal = m.away_team_goal THEN 1 ELSE 0 END) DESC, l.name ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "At present, calculate for the player's age who have a sprint speed of no less than 97 between 2013 to 2015.\n（已知业务知识：players age at present = SUBTRACT((DATETIME(), birthday)); sprint speed of no less than 97 refers to sprint_speed > = 97; between 2013 to 2015 refers to YEAR(date) > = '2013' AND YEAR(date) < = '2015'; ）",
+          "sql": "SELECT\n  p.player_name,\n  CAST((julianday(DATETIME()) - julianday(p.birthday)) / 365.25 AS INTEGER) AS age\nFROM Player p\nJOIN Player_Attributes pa\n  ON pa.player_api_id = p.player_api_id\nWHERE pa.sprint_speed >= 97\n  AND CAST(strftime('%Y', pa.date) AS INTEGER) >= 2013\n  AND CAST(strftime('%Y', pa.date) AS INTEGER) <= 2015\nGROUP BY p.player_api_id, p.player_name, p.birthday\nORDER BY age ASC, p.player_name ASC",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        }
+      ]
+    },
+    {
+      "db_id": "debit_card_specializing",
+      "total": 12,
+      "passed": 3,
+      "ex": 0.25,
+      "details": [
+        {
+          "question": "How many gas stations in CZE has Premium gas?",
+          "sql": "SELECT COUNT(DISTINCT GasStationID) AS gas_station_count\nFROM gasstations\nWHERE Country = 'cze' AND Segment = 'premium'",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "What is the ratio of customers who pay in EUR against customers who pay in CZK?\n（已知业务知识：ratio of customers who pay in EUR against customers who pay in CZK = count(Currency = 'EUR') / count(Currency = 'CZK').）",
+          "sql": "SELECT ROUND(\n    100.0 * SUM(CASE WHEN LOWER(Currency) = 'eur' THEN 1 ELSE 0 END)\n    / SUM(CASE WHEN LOWER(Currency) = 'czk' THEN 1 ELSE 0 END),\n    2\n) AS eur_to_czk_ratio\nFROM customers\nWHERE LOWER(Currency) IN ('eur', 'czk')",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "In 2012, who had the least consumption in LAM?\n（已知业务知识：Year 2012 can be presented as Between 201201 And 201212; The first 4 strings of the Date values in the yearmonth table can represent year.）",
+          "sql": "SELECT c.CustomerID, ROUND(SUM(y.Consumption), 2) AS total_consumption\nFROM customers c\nJOIN yearmonth y ON y.CustomerID = c.CustomerID\nWHERE c.Segment = 'LAM'\n  AND SUBSTR(y.Date, 1, 4) = '2012'\nGROUP BY c.CustomerID\nORDER BY total_consumption ASC, c.CustomerID ASC\nLIMIT 1",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        },
+        {
+          "question": "What was the average monthly consumption of customers in SME for the year 2013?\n（已知业务知识：Average Monthly consumption = AVG(Consumption) / 12; Year 2013 can be presented as Between 201301 And 201312; The first 4 strings of the Date values in the yearmonth table can represent year.）",
+          "sql": "SELECT ROUND(AVG(ym.Consumption) / 12, 2) AS average_monthly_consumption\nFROM yearmonth AS ym\nJOIN customers AS c\n  ON ym.CustomerID = c.CustomerID\nWHERE c.Segment = 'sme'\n  AND ym.Date BETWEEN '201301' AND '201312'",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "Which customers, paying in CZK, consumed the most gas in 2011?\n（已知业务知识：Year 2011 can be presented as Between 201101 And 201112, which means between January and December in 2011）",
+          "sql": "SELECT c.CustomerID, SUM(ym.Consumption) AS total_consumption\nFROM customers c\nJOIN yearmonth ym ON c.CustomerID = ym.CustomerID\nWHERE c.Currency = 'CZK'\n  AND ym.Date BETWEEN '201101' AND '201112'\nGROUP BY c.CustomerID\nORDER BY total_consumption DESC, c.CustomerID ASC",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        },
+        {
+          "question": "How many customers in KAM had a consumption of less than 30,000 for the year 2012?\n（已知业务知识：Year 2012 can be presented as Between 201201 And 201212, which means between January and December in 2012）",
+          "sql": "SELECT COUNT(*) AS customer_count\nFROM (\n    SELECT c.CustomerID\n    FROM customers c\n    JOIN yearmonth y ON c.CustomerID = y.CustomerID\n    WHERE c.Segment = 'kam'\n      AND y.Date BETWEEN '201201' AND '201212'\n    GROUP BY c.CustomerID\n    HAVING SUM(y.Consumption) < 30000\n) AS kam_customers_under_30000",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "What was the difference in gas consumption between CZK-paying customers and EUR-paying customers in 2012?\n（已知业务知识：Year 2012 can be presented as Between 201201 And 201212; The first 4 strings of the Date values in the yearmonth table can represent year; Difference in Consumption = CZK customers consumption in 2012 - EUR customers consumption in 2012）",
+          "sql": "SELECT ROUND(\n    SUM(CASE WHEN c.Currency = 'czk' THEN y.Consumption ELSE 0 END) -\n    SUM(CASE WHEN c.Currency = 'eur' THEN y.Consumption ELSE 0 END),\n    2\n) AS consumption_difference\nFROM yearmonth y\nJOIN customers c ON y.CustomerID = c.CustomerID\nWHERE y.Date BETWEEN '201201' AND '201212'",
+          "correct": false,
+          "reason": "结果内容不一致"
+        },
+        {
+          "question": "Which year recorded the most gas use paid in EUR?",
+          "sql": "SELECT substr(ym.Date, 1, 4) AS year\nFROM yearmonth AS ym\nJOIN customers AS c\n  ON ym.CustomerID = c.CustomerID\nWHERE UPPER(c.Currency) = 'EUR'\nGROUP BY substr(ym.Date, 1, 4)\nORDER BY SUM(ym.Consumption) DESC, year ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "Which segment had the least consumption?",
+          "sql": "SELECT c.Segment, ROUND(SUM(y.Consumption), 2) AS total_consumption\nFROM customers c\nJOIN yearmonth y ON c.CustomerID = y.CustomerID\nGROUP BY c.Segment\nORDER BY total_consumption ASC, c.Segment ASC\nLIMIT 1",
+          "correct": false,
+          "reason": "列数不同：2 vs 1"
+        },
+        {
+          "question": "Which year recorded the most consumption of gas paid in CZK?\n（已知业务知识：The first 4 strings of the Date values in the yearmonth table can represent year.）",
+          "sql": "SELECT substr(y.Date, 1, 4) AS year\nFROM yearmonth y\nJOIN customers c ON y.CustomerID = c.CustomerID\nWHERE UPPER(c.Currency) = 'CZK'\nGROUP BY substr(y.Date, 1, 4)\nORDER BY SUM(y.Consumption) DESC, year ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "What was the gas consumption peak month for SME customers in 2013?\n（已知业务知识：Year 2013 can be presented as Between 201301 And 201312; The first 4 strings of the Date values in the yearmonth table can represent year; The 5th and 6th string of the date can refer to month.）",
+          "sql": "SELECT substr(ym.Date, 5, 2) AS month\nFROM yearmonth ym\nJOIN customers c ON ym.CustomerID = c.CustomerID\nWHERE c.Segment = 'SME'\n  AND substr(ym.Date, 1, 4) = '2013'\nGROUP BY substr(ym.Date, 5, 2)\nORDER BY SUM(ym.Consumption) DESC, month ASC\nLIMIT 1",
+          "correct": true,
+          "reason": "正确"
+        },
+        {
+          "question": "What is the difference in the annual average consumption of the customers with the least amount of consumption paid in CZK for 2013 between SME and LAM, LAM and KAM, and KAM and SME?\n（已知业务知识：annual average consumption of customer with the lowest consumption in each segment = total consumption per year / the number of customer with lowest consumption in each segment; Difference in annual average = SME's annual average - LAM's annual average; Difference in annual average = LAM's annual average - KAM's annual average; Year 2013 can be presented as Between 201301 And 201312; The first 4 strings of the Date values in the yearmonth table can represent year.）",
+          "sql": "WITH customer_annual AS (\n    SELECT\n        c.Segment AS Segment,\n        ym.CustomerID AS CustomerID,\n        SUM(ym.Consumption) AS annual_consumption\n    FROM yearmonth AS ym\n    JOIN customers AS c\n      ON ym.CustomerID = c.CustomerID\n    WHERE c.Currency = 'czk'\n      AND c.Segment IN ('sme', 'lam', 'kam')\n      AND ym.Date BETWEEN '201301' AND '201312'\n    GROUP BY c.Segment, ym.CustomerID\n),\nsegment_lowest AS (\n    SELECT\n        Segment,\n        MIN(annual_consumption) AS lowest_annual_consumption\n    FROM customer_annual\n    GROUP BY Segment\n)\nSELECT\n    ROUND(\n        (SELECT lowest_annual_consumption FROM segment_lowest WHERE Segment = 'sme') -\n        (SELECT lowest_annual_consumption FROM segment_lowest WHERE Segment = 'lam'),\n        2\n    ) AS sme_lam_diff,\n    ROUND(\n        (SELECT lowest_annual_consumption FROM segment_lowest WHERE Segment = 'lam') -\n        (SELECT lowest_annual_consumption FROM segment_lowest WHERE Segment = 'kam'),\n        2\n    ) AS lam_kam_diff,\n    ROUND(\n        (SELECT lowest_annual_consumption FROM segment_lowest WHERE Segment = 'kam') -\n        (SELECT lowest_annual_consumption FROM segment_lowest WHERE Segment = 'sme'),\n        2\n    ) AS kam_sme_diff",
+          "correct": false,
+          "reason": "结果内容不一致"
+        }
+      ]
+    }
+  ]
+}

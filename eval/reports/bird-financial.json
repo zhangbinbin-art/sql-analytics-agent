@@ -1,0 +1,80 @@
+{
+  "db_id": "financial",
+  "ex": 0.5,
+  "total": 12,
+  "passed": 6,
+  "details": [
+    {
+      "question": "How many accounts who choose issuance after transaction are staying in East Bohemia region?\n（已知业务知识：A3 contains the data of region; 'POPLATEK PO OBRATU' represents for 'issuance after transaction'.）",
+      "sql": "SELECT COUNT(DISTINCT a.account_id) AS account_count\nFROM account a\nJOIN district d ON a.district_id = d.district_id\nWHERE a.frequency = 'poplatek po obratu'\n  AND d.A3 = 'east bohemia'",
+      "correct": false,
+      "reason": "结果内容不一致"
+    },
+    {
+      "question": "How many accounts who have region in Prague are eligible for loans?\n（已知业务知识：A3 contains the data of region）",
+      "sql": "SELECT COUNT(DISTINCT a.account_id) AS account_count\nFROM account AS a\nJOIN district AS d ON a.district_id = d.district_id\nJOIN loan AS l ON a.account_id = l.account_id\nWHERE d.A3 = 'prague'",
+      "correct": false,
+      "reason": "结果内容不一致"
+    },
+    {
+      "question": "The average unemployment ratio of 1995 and 1996, which one has higher percentage?\n（已知业务知识：A12 refers to unemploymant rate 1995; A13 refers to unemploymant rate 1996）",
+      "sql": "WITH rates AS (\n    SELECT '1995' AS year, AVG(A12) AS avg_rate\n    FROM district\n    UNION ALL\n    SELECT '1996' AS year, AVG(A13) AS avg_rate\n    FROM district\n)\nSELECT year, ROUND(avg_rate, 2) AS avg_unemployment_rate\nFROM rates\nORDER BY avg_rate DESC, year ASC",
+      "correct": false,
+      "reason": "列数不同：2 vs 1"
+    },
+    {
+      "question": "List out the no. of districts that have female average salary is more than 6000 but less than 10000?\n（已知业务知识：A11 refers to average salary; Female mapps to gender = 'F'）",
+      "sql": "SELECT COUNT(DISTINCT d.district_id)\nFROM district d\nJOIN client c ON c.district_id = d.district_id\nWHERE c.gender = 'F'\n  AND d.A11 > 6000\n  AND d.A11 < 10000",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "How many male customers who are living in North Bohemia have average salary greater than 8000?\n（已知业务知识：Male means that gender = 'M'; A3 refers to region; A11 pertains to average salary.）",
+      "sql": "SELECT COUNT(*) AS customer_count\nFROM client c\nJOIN district d ON c.district_id = d.district_id\nWHERE c.gender = 'M'\n  AND d.A3 = 'north bohemia'\n  AND d.A11 > 8000",
+      "correct": false,
+      "reason": "结果内容不一致"
+    },
+    {
+      "question": "List out the account numbers of female clients who are oldest and has lowest average salary, calculate the gap between this lowest average salary with the highest average salary?\n（已知业务知识：Female means gender = 'F'; A11 refers to average salary; Gap = highest average salary - lowest average salary; If the person A's birthdate > B's birthdate, it means that person B is order than person A.）",
+      "sql": "WITH female AS (\n    SELECT c.client_id,\n           c.birth_date,\n           d.A11 AS avg_salary\n    FROM client c\n    JOIN district d ON c.district_id = d.district_id\n    WHERE c.gender = 'F'\n),\noldest AS (\n    SELECT client_id,\n           birth_date,\n           avg_salary\n    FROM female\n    WHERE birth_date = (SELECT MIN(birth_date) FROM female)\n),\nselected AS (\n    SELECT client_id,\n           avg_salary\n    FROM oldest\n    WHERE avg_salary = (SELECT MIN(avg_salary) FROM oldest)\n)\nSELECT a.account_id,\n       ROUND((SELECT MAX(A11) FROM district) - s.avg_salary, 2) AS gap\nFROM selected s\nJOIN disp dp ON dp.client_id = s.client_id\nJOIN account a ON a.account_id = dp.account_id\nORDER BY a.account_id",
+      "correct": false,
+      "reason": "结果内容不一致"
+    },
+    {
+      "question": "List out the account numbers of clients who are youngest and have highest average salary?\n（已知业务知识：If the person A's birthdate < B's birthdate, it means that person B is younger than person A; A11 refers to average salary）",
+      "sql": "SELECT a.account_id\nFROM client c\nJOIN disp d ON d.client_id = c.client_id\nJOIN account a ON a.account_id = d.account_id\nJOIN district di ON di.district_id = a.district_id\nWHERE c.birth_date = (SELECT MAX(birth_date) FROM client)\n  AND di.A11 = (SELECT MAX(A11) FROM district)\nORDER BY a.account_id",
+      "correct": false,
+      "reason": "行数不同：0 vs 1"
+    },
+    {
+      "question": "How many customers who choose statement of weekly issuance are Owner?\n（已知业务知识：'POPLATEK TYDNE' stands for weekly issuance）",
+      "sql": "SELECT COUNT(DISTINCT d.client_id) AS customer_count\nFROM disp d\nJOIN account a ON d.account_id = a.account_id\nWHERE LOWER(a.frequency) = 'poplatek tydne'\n  AND LOWER(d.type) = 'owner'",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "List out the id number of client who choose statement of issuance after transaction are Disponent?\n（已知业务知识：'POPLATEK PO OBRATU' stands for issuance after transaction）",
+      "sql": "SELECT DISTINCT c.client_id\nFROM client c\nJOIN disp d ON d.client_id = c.client_id\nJOIN account a ON a.account_id = d.account_id\nWHERE UPPER(a.frequency) = 'POPLATEK PO OBRATU'\n  AND UPPER(d.type) = 'DISPONENT'\nORDER BY c.client_id",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "Among the accounts who have approved loan date in 1997, list out the accounts that have the lowest approved amount and choose weekly issuance statement.\n（已知业务知识：'POPLATEK TYDNE' stands for weekly issuance）",
+      "sql": "SELECT a.account_id\nFROM loan AS l\nJOIN account AS a\n  ON l.account_id = a.account_id\nWHERE l.status = 'A'\n  AND (l.date LIKE '97%' OR l.date LIKE '1997%')\n  AND a.frequency = 'POPLATEK TYDNE'\n  AND l.amount = (\n      SELECT MIN(l2.amount)\n      FROM loan AS l2\n      JOIN account AS a2\n        ON l2.account_id = a2.account_id\n      WHERE l2.status = 'A'\n        AND (l2.date LIKE '97%' OR l2.date LIKE '1997%')\n        AND a2.frequency = 'POPLATEK TYDNE'\n  )\nORDER BY a.account_id",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "Among the accounts who have loan validity more than 12 months, list out the accounts that have the highest approved amount and have account opening date in 1993.\n（已知业务知识：Loan validity more than 12 months refers to duration > 12）",
+      "sql": "SELECT a.account_id\nFROM account AS a\nJOIN loan AS l ON a.account_id = l.account_id\nWHERE l.duration > 12\n  AND (a.date LIKE '1993%' OR a.date LIKE '93%')\n  AND l.amount = (\n      SELECT MAX(l2.amount)\n      FROM account AS a2\n      JOIN loan AS l2 ON a2.account_id = l2.account_id\n      WHERE l2.duration > 12\n        AND (a2.date LIKE '1993%' OR a2.date LIKE '93%')\n  )\nORDER BY a.account_id",
+      "correct": true,
+      "reason": "正确"
+    },
+    {
+      "question": "Among the account opened, how many female customers who were born before 1950 and stayed in Sokolov?\n（已知业务知识：Customers refer to clients; Female refers to gender = 'F'; Names of districts appear in column A2）",
+      "sql": "SELECT COUNT(DISTINCT c.client_id) AS female_customers_count\nFROM client c\nJOIN district d ON c.district_id = d.district_id\nJOIN disp dp ON c.client_id = dp.client_id\nJOIN account a ON dp.account_id = a.account_id\nWHERE LOWER(d.A2) = 'sokolov'\n  AND c.gender = 'F'\n  AND (\n    (length(CAST(c.birth_date AS TEXT)) = 6 AND CAST(c.birth_date AS TEXT) < '500101')\n    OR (length(CAST(c.birth_date AS TEXT)) = 8 AND CAST(c.birth_date AS TEXT) < '19500101')\n    OR (length(CAST(c.birth_date AS TEXT)) = 10 AND CAST(c.birth_date AS TEXT) < '1950-01-01')\n  )",
+      "correct": true,
+      "reason": "正确"
+    }
+  ]
+}
