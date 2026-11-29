@@ -117,7 +117,19 @@ shop_q3 的销售额是 `pay_amount`、禁用 `amount`（折扣率场景除外�
 
 第 2 轮起不再加 few-shot，避免上下文过长导致自我循环。
 
-## 五、可观测性
+## 五、口径回显（确定性）
+
+`basis.describe_basis(sql, catalog)` 从 **metadata 声明 + 实际 SQL** 推导一句话口径，
+不经过模型，所以不会被"发挥"：
+
+```
+口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住；
+      归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）
+```
+
+改动状态过滤条件，这行文字会跟着变——这也是验收方式：它必须与 SQL 一致。
+
+## 六、可观测性
 
 每次提问写 `traces/<时间戳>-<id>.jsonl`，事件包括：
 `start / guard / clarify / cache_hit / retrieve / generate / sql / validate_fail /
@@ -125,7 +137,7 @@ consistency / execute / execute_fail / extract_fail / end`。
 
 `python run.py --replay <id>` 按时间轴重放，用于复盘和演示。
 
-## 六、为什么不用框架
+## 七、为什么不用框架
 
 - 状态机只有 5 个分支，手写 200 行可读、可断点、可单测；
 - LangGraph 之类的抽象会把「哪一步出错」藏在框架回调里，而本项目最需要定位的恰恰是这一步；

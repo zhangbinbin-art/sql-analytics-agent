@@ -323,6 +323,105 @@ def test_guard(cfg, catalog, index) -> None:
     check("写请求不调用模型", not llm.prompts)
 
 
+def test_granularity(cfg, catalog, index) -> None:
+    """P0-1：表粒度 / 状态枚举 / 营收列的声明与自检。"""
+    print("\n11. 表粒度与口径声明")
+    from sqlagent.consistency import check as check_consistency
+    from sqlagent.schema import load_catalog
+
+    shop = load_catalog("datasets/shop_q3/metadata.json")
+    orders = shop.tables["orders"]
+    check("声明了 item 粒度", orders.granularity == "item")
+    check("声明了去重键", orders.grain_key == "order_id")
+    check("状态枚举可读", set(orders.excluded_status) == {"cancelled"})
+
+    hotel = load_catalog("datasets/hotel_2026/metadata.json")
+    hb = hotel.tables["预订明细"]
+    check("酒店声明归期字段=入住日期", hb.time_field == "入住日期")
+    check("酒店声明营收列=房费", hb.revenue_column == "房费")
+
+    # DDL 必须把粒度写进去，模型才看得到
+    ddl = shop.ddl(["orders"])
+    check("DDL 含粒度说明", "明细表" in ddl and "COUNT(DISTINCT order_id)" in ddl)
+
+    # C13：明细表用 COUNT(*) 统计订单数 → 拦截
+    bad = "SELECT COUNT(*) AS 订单数 FROM orders WHERE status <> 'cancelled'"
+    codes = [i.code for i in check_consistency(bad, "订单数是多少？", shop)]
+    check("明细表 COUNT(*) 被拦（C13）", "C13" in codes, str(codes))
+
+    good = "SELECT COUNT(DISTINCT order_id) AS 订单数 FROM orders WHERE status <> 'cancelled'"
+    check("COUNT(DISTINCT) 放行", "C13" not in [i.code for i in check_consistency(good, "订单数是多少？", shop)])
+
+    # 客单价分母用明细行数也要拦
+    bad2 = "SELECT SUM(pay_amount) / COUNT(*) FROM orders WHERE status <> 'cancelled'"
+    check("客单价用 COUNT(*) 被拦", "C13" in [i.code for i in check_consistency(bad2, "客单价是多少？", shop)])
+
+    # C3：销售额引用「不计入营收」的列
+    bad3 = "SELECT SUM(服务费) FROM 预订明细 WHERE 预订状态 = '已入住'"
+    codes3 = [i.code for i in check_consistency(bad3, "房费收入是多少？", hotel)]
+    check("服务费当营收被拦（C3）", "C3" in codes3, str(codes3))
+
+    # C2：聚合类缺状态过滤
+    bad4 = "SELECT SUM(房费) FROM 预订明细 WHERE 入住日期 >= '2026-01-01'"
+    codes4 = [i.code for i in check_consistency(bad4, "全年房费收入是多少？", hotel)]
+    check("缺状态过滤被拦（C2）", "C2" in codes4, str(codes4))
+
+    good4 = ("SELECT SUM(房费) FROM 预订明细 WHERE 预订状态 = '已入住' "
+             "AND 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'")
+    check("正确口径放行", check_consistency(good4, "全年房费收入是多少？", hotel) == [])
+
+    # 状态分布类问题不应该被要求加状态过滤
+    breakdown = "SELECT 订单状态, COUNT(DISTINCT 订单号) FROM 订单明细 GROUP BY 订单状态"
+    codes5 = [i.code for i in check_consistency(
+        breakdown, "各订单状态的订单数分别是多少？", load_catalog("datasets/ecom_q2/metadata.json"))]
+    check("状态分布题不误报状态过滤", "C2" not in codes5, str(codes5))
+
+
+    # C16：时间归属必须用声明的 time_field
+    wrong_time = ("SELECT AVG(julianday(sh.delivered_at) - julianday(o.order_date)) "
+                  "FROM fact_shipment sh JOIN fact_order o ON o.order_id = sh.order_id "
+                  "WHERE sh.status = 'delivered' AND sh.ship_at >= '2026-01-01' "
+                  "AND sh.ship_at < '2027-01-01'")
+    codes6 = [i.code for i in check_consistency(wrong_time, "2026 年各站点的平均履约时效是多少？", catalog)]
+    check("用 ship_at 归期被拦（C16）", "C16" in codes6, str(codes6))
+
+    right_time = ("SELECT AVG(julianday(sh.delivered_at) - julianday(o.order_date)) "
+                  "FROM fact_shipment sh JOIN fact_order o ON o.order_id = sh.order_id "
+                  "WHERE sh.status = 'delivered' AND o.order_date >= '2026-01-01' "
+                  "AND o.order_date < '2027-01-01'")
+    check("用 order_date 归期放行",
+          "C16" not in [i.code for i in check_consistency(right_time, "2026 年各站点的平均履约时效是多少？", catalog)])
+
+
+def test_basis(cfg, catalog, index) -> None:
+    """P0-2：口径回显必须来自 metadata + 实际 SQL，且随 SQL 变化。"""
+    print("\n12. 口径回显")
+    from sqlagent.basis import describe_basis
+    from sqlagent.schema import load_catalog
+
+    hotel = load_catalog("datasets/hotel_2026/metadata.json")
+    sql = ("SELECT ROUND(SUM(房费),2) FROM 预订明细 WHERE 预订状态 = '已入住' "
+           "AND 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'")
+    text = describe_basis(sql, hotel, "全年房费收入")
+    check("回显营收列", "营收列=房费" in text, text)
+    check("回显排除列", "服务费" in text and "优惠金额" in text, text)
+    check("回显状态", "状态=已入住" in text, text)
+    check("回显归期与区间", "归期=入住日期" in text and "2026-01-01 ~ 2027-01-01" in text, text)
+
+    # 换状态过滤，回显必须跟着变
+    other = ("SELECT SUM(房费) FROM 预订明细 WHERE 预订状态 = '已取消' "
+             "AND 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'")
+    text2 = describe_basis(other, hotel, "全年房费收入")
+    check("状态条件变了回显也变", "状态=已取消" in text2 and "状态=已入住" not in text2, text2)
+
+    shop = load_catalog("datasets/shop_q3/metadata.json")
+    sql2 = "SELECT COUNT(DISTINCT order_id) FROM orders WHERE status <> 'cancelled'"
+    text3 = describe_basis(sql2, shop, "订单数")
+    check("回显订单数分母", "订单数=去重 order_id" in text3, text3)
+
+    check("无 SQL 时返回空", describe_basis(None, shop) == "")
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -345,6 +444,8 @@ def main() -> int:
     test_consistency(cfg, catalog, index)
     test_guard(cfg, catalog, index)
     test_execution_layer(cfg, catalog, index)
+    test_granularity(cfg, catalog, index)
+    test_basis(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

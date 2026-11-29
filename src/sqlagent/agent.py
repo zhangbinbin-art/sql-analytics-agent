@@ -19,6 +19,7 @@ from .advice import diagnose_empty
 from .chart import recommend as recommend_chart
 from .clarify import Clarification, detect as detect_clarification
 from .config import ROOT, Config
+from .basis import describe_basis
 from .consistency import check as check_consistency
 from .consistency import feedback as consistency_feedback
 from .guard import REFUSAL as WRITE_REFUSAL
@@ -58,6 +59,7 @@ class Answer:
     advice: list[str] = field(default_factory=list)
     cached: bool = False
     consistency: list[str] = field(default_factory=list)
+    basis: str = ""
 
 
 class SqlAgent:
@@ -159,6 +161,7 @@ class SqlAgent:
                     if cached_result is not None:
                         answer.sql = hit
                         answer.result = cached_result
+                        answer.basis = describe_basis(hit, self.catalog, question)
                         answer.cached = True
                         answer.attempts = 0
                         answer.summary = _template_summary(cached_result)
@@ -263,6 +266,7 @@ class SqlAgent:
                 # ---- 执行 ----
                 try:
                     answer.result = run(conn, sql, self.cfg.max_rows, self.cfg.timeout_s)
+                    answer.basis = describe_basis(sql, self.catalog, question)
                     if tracer:
                         tracer.log("execute", rows=answer.result.row_count,
                                    truncated=answer.result.truncated,

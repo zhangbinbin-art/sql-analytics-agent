@@ -398,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
               + ("（已截断）" if answer.result.truncated else ""))
         _print_table(answer.result.columns, answer.result.rows)
 
+    if getattr(answer, "basis", ""):
+        print(f"\n{answer.basis}")
     print(f"\n结论   {answer.summary}")
     if answer.advice:
         print("诊断   结果为空，可能的原因：")

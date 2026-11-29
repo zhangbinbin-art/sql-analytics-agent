@@ -40,3 +40,41 @@
 | `consistency.py`（C1–C8） | 生成后、执行前静态核对，命中就带反馈重写 |
 | `guard.py` | 写操作意图前置拦截，连模型都不调用 |
 | 界面「口径说明」 | 直接读 `metadata.rules`，与提示词同源 |
+
+## 四、表级口径声明（metadata 新字段）
+
+每张表可以声明以下字段，`consistency.py` 与提示词都从这里读，不再写死：
+
+| 字段 | 取值 | 作用 |
+|---|---|---|
+| `granularity` | `order` / `item` | 一单一行，还是一单多行明细 |
+| `grain_key` | 如 `订单号` / `order_id` | 去重列；`item` 表统计订单数必须用它 |
+| `status_field` | 状态列名 | 聚合类查询要求带状态过滤 |
+| `status_values` | `{"计入销售": [...], "排除": [...], "单列统计": [...]}` | 状态语义枚举 |
+| `time_field` | 归期列（如 `入住日期`） | 时间范围与归期校验 |
+| `revenue_column` | 营收列（如 `房费`） | 销售额只能用它 |
+| `excluded_revenue_columns` | 不计入营收的列 | 引用即拦截（C3） |
+
+示例（酒店库）：
+
+```json
+"预订明细": {
+  "granularity": "order",
+  "grain_key": "预订编号",
+  "status_field": "预订状态",
+  "status_values": {"计入销售": ["已入住"], "排除": ["已取消", "待入住", "未到店"]},
+  "time_field": "入住日期",
+  "revenue_column": "房费",
+  "excluded_revenue_columns": ["服务费", "优惠金额", "实付金额"]
+}
+```
+
+对应的自检：
+
+| 编号 | 触发条件 | 提示 |
+|---|---|---|
+| C13 | `item` 粒度表用 `COUNT(*)` 统计订单数 | 改用 `COUNT(DISTINCT grain_key)` |
+| C3 | 销售额引用了 `excluded_revenue_columns` 里的列 | 换回 `revenue_column` |
+| C2 | 聚合类查询缺 `status_field`，或过滤值不在枚举里 | 补状态条件 |
+
+状态分布类问题（「各状态的订单数」）不会误报 C2。

@@ -50,6 +50,7 @@ def _payload(answer: Answer) -> dict:
         "elapsed_ms": answer.elapsed_ms,
         "understanding": answer.understanding,
         "checks": answer.checks,
+        "basis": answer.basis,
         "usage": answer.usage,
         "chart": answer.chart,
         "advice": answer.advice,

@@ -132,6 +132,9 @@
     background: #1b2130; color: #e6ebf5; border: 1px solid #2c3548;
     border-radius: 8px; padding: 6px 10px; font-size: 13px; max-width: 260px;
   }
+  .basis-text { font-size: 13px; color: #9fb0c9; line-height: 1.7; margin: 0; }
+  .basis-line{margin-top:12px;padding:10px 12px;border-radius:8px;background:rgba(124,150,255,.08);
+    border:1px dashed rgba(124,150,255,.35);font-size:13px;color:#9fb0c9;line-height:1.7}
 </style>
 </head>
 <body>
@@ -351,6 +354,7 @@ function render(data){
     html += `<div class="card">
       <h2><span class="idx">0</span>结论 ${pill(data.status)}</h2>
       <div class="summary">${esc(data.summary)}</div>
+      ${data.basis ? `<div class="basis-line">${esc(data.basis)}</div>` : ""}
       <div class="meta">
         <span>返回 ${data.row_count} 行${data.truncated ? "（已截断）" : ""}</span>
         <span>查询 ${data.query_ms} ms</span>

@@ -14,7 +14,11 @@
     "金额折算一律用订单上冗余的 fx_rate_to_usd；不要再去 join dim_fx_rate 重算，两张表的数值可能不一致。",
     "fact_order.order_amount 已是明细汇总的冗余字段，用它算金额就不要再 join fact_order_item 求和，否则会翻倍。",
     "「履约时长」专指 delivered_at - order_date（签收减下单），归期按 order_date；「运输时效 / 承运商时效」专指 delivery_days（发货到签收），两者不要混用；delivered_at 为空的订单在算履约时长时排除。",
-    "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。"
+    "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；注册渠道 google/facebook/tiktok/affiliate/organic/email。",
+    "所有汇总、计数、件数类指标（销量、件数、间夜数、订单数、占比）使用与销售额完全相同的状态过滤，不得只对金额过滤。",
+    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日；归期以表声明的 time_field 为准，不得用于预订日期/下单日期替代入住日期这类错误字段。",
+    "退款不计入销售额，退款单独用 fact_refund 统计；已退款订单仍算销售。",
+    "cancelled 一律排除；shipped / delivered 计入销售。"
   ],
   "checks": {
     "sales_amount_column": "order_amount",
@@ -442,6 +446,26 @@
           "type": "TEXT",
           "comment": "使用的优惠券，可能为空"
         }
+      ],
+      "granularity": "order",
+      "grain_key": "order_id",
+      "status_field": "status",
+      "status_values": {
+        "计入销售": [
+          "paid",
+          "shipped",
+          "delivered",
+          "refunded"
+        ],
+        "排除": [
+          "cancelled"
+        ]
+      },
+      "time_field": "order_date",
+      "revenue_column": "order_amount",
+      "excluded_revenue_columns": [
+        "shipping_fee",
+        "pay_amount"
       ]
     },
     "fact_order_item": {
@@ -503,6 +527,14 @@
           "type": "REAL",
           "comment": "下单当月汇率"
         }
+      ],
+      "granularity": "item",
+      "grain_key": "order_id",
+      "status_field": "",
+      "time_field": "",
+      "revenue_column": "item_amount",
+      "excluded_revenue_columns": [
+        "discount_amount"
       ]
     },
     "fact_payment": {

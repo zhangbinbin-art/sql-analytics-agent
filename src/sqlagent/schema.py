@@ -26,6 +26,28 @@ class Table:
     synonyms: tuple[str, ...]
     related: tuple[str, ...]
     columns: tuple[Column, ...]
+    # ---- 表粒度与口径声明（P0-1）----
+    granularity: str = ""            # order = 一单一行；item = 一单多行明细
+    grain_key: str = ""              # 去重列，如 订单号 / order_id
+    status_field: str = ""           # 状态列名
+    status_values: tuple = ()        # ((语义, (值...)), ...)
+    time_field: str = ""             # 归期日期列
+    revenue_column: str = ""         # 销售额基准列
+    excluded_revenue_columns: tuple = ()   # 不计入营收的列
+
+    def status_of(self, kind: str) -> tuple[str, ...]:
+        for label, values in self.status_values:
+            if label == kind:
+                return tuple(values)
+        return ()
+
+    @property
+    def excluded_status(self) -> tuple[str, ...]:
+        return self.status_of("排除")
+
+    @property
+    def status_included(self) -> tuple[str, ...]:
+        return self.status_of("计入销售")
 
     @property
     def doc_text(self) -> str:
@@ -64,7 +86,21 @@ class Catalog:
             table = self.tables.get(name)
             if table is None:
                 continue
-            lines = [f"-- {table.comment}", f"CREATE TABLE {name} ("]
+            meta_lines = []
+            if table.granularity == "item":
+                meta_lines.append(
+                    f"-- 粒度：明细表（一单多行），订单数必须 COUNT(DISTINCT {table.grain_key})，禁止 COUNT(*)")
+            elif table.granularity == "order":
+                meta_lines.append("-- 粒度：一单一行")
+            if table.status_field and table.status_values:
+                enum = "；".join(f"{label}={list(values)}" for label, values in table.status_values)
+                meta_lines.append(f"-- 状态口径：{enum}")
+            if table.time_field:
+                meta_lines.append(f"-- 归期字段：{table.time_field}（左闭右开）")
+            if table.revenue_column:
+                excl = f"；不计入营收：{list(table.excluded_revenue_columns)}" if table.excluded_revenue_columns else ""
+                meta_lines.append(f"-- 营收列：{table.revenue_column}{excl}")
+            lines = [f"-- {table.comment}", *meta_lines, f"CREATE TABLE {name} ("]
             for col in table.columns:
                 note = f"  -- {col.comment}" if col.comment else ""
                 lines.append(f"    {col.name} {col.type},{note}")
@@ -99,12 +135,22 @@ def load_catalog(path: Path) -> Catalog:
             Column(c["name"], c.get("type", ""), c.get("comment", ""))
             for c in t.get("columns", [])
         )
+        status_values = tuple(
+            (label, tuple(values)) for label, values in (t.get("status_values") or {}).items()
+        )
         tables[name] = Table(
             name=name,
             comment=t.get("comment", ""),
             synonyms=tuple(t.get("synonyms", [])),
             related=tuple(t.get("related", [])),
             columns=columns,
+            granularity=t.get("granularity", ""),
+            grain_key=t.get("grain_key", ""),
+            status_field=t.get("status_field", ""),
+            status_values=status_values,
+            time_field=t.get("time_field", ""),
+            revenue_column=t.get("revenue_column", ""),
+            excluded_revenue_columns=tuple(t.get("excluded_revenue_columns", [])),
         )
     metrics = [
         Metric(

@@ -8,10 +8,13 @@
     "behavior": "",
     "note": "GMV=SUM(实付金额)，排除已取消；有效订单 209 单",
     "criteria": "数值按分比对，误差 ≤0.01 判过；差在千元级通常是没排除已取消",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "113319.0",
-    "sql": "SELECT ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 状态 IS NOT NULL\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'"
+    "sql": "SELECT ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；归期=下单日期（2026-01-01 ~ 2026-07-01，左闭右开）",
+    "tag": ""
   },
   {
     "id": "T02",
@@ -22,10 +25,13 @@
     "behavior": "",
     "note": "按门店分组求 SUM(实付金额)，排除已取消，按销售额降序",
     "criteria": "6 个门店齐全且每个数值误差 ≤0.01 判过；行序颠倒不扣分；少于 6 行判漏",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "上海静安店, 22864.6 / 深圳南山店, 22347.9 / 北京海淀店, 20964.85 / 广州天河店, 20566.45 / 上海徐汇店, 13933.05 / 北京朝阳店, 12642.15",
-    "sql": "SELECT\n    门店,\n    ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 门店\nORDER BY 销售额 DESC, 门店 ASC"
+    "sql": "SELECT 门店, ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 门店\nORDER BY 销售额 DESC, 门店 ASC",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消",
+    "tag": ""
   },
   {
     "id": "T03",
@@ -36,10 +42,13 @@
     "behavior": "",
     "note": "销售额+订单数两列，订单数按去重订单号；题面写“和订单数”就必须给两列",
     "criteria": "两列都在且数值全对判过；只给销售额少一列判不合格",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "线下门店, 31423.3, 54 / 天猫, 30615.7, 54 / 抖音, 27781.0, 53 / 小程序, 23499.0, 48",
-    "sql": "SELECT 渠道,\n       ROUND(SUM(实付金额), 2) AS 销售额,\n       COUNT(DISTINCT 订单号) AS 订单数\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 渠道\nORDER BY 销售额 DESC, 渠道 ASC"
+    "sql": "SELECT 渠道, ROUND(SUM(实付金额), 2) AS 销售额, COUNT(DISTINCT 订单号) AS 订单数\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 渠道\nORDER BY 销售额 DESC, 渠道 ASC",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
+    "tag": ""
   },
   {
     "id": "T04",
@@ -50,10 +59,13 @@
     "behavior": "",
     "note": "月份格式 YYYY-MM；左闭右开，按月分组排除已取消",
     "criteria": "6 个月齐全、总和对得上判过；只给 01/02 这种缺年份写法扣分",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "2026-01, 31276.25 / 2026-02, 16954.65 / 2026-03, 15742.25 / 2026-04, 17855.05 / 2026-05, 17493.75 / 2026-06, 13997.05",
-    "sql": "WITH months(month) AS (\n    VALUES ('2026-01'), ('2026-02'), ('2026-03'),\n           ('2026-04'), ('2026-05'), ('2026-06')\n),\nsales AS (\n    SELECT\n        substr(下单日期, 1, 7) AS month,\n        实付金额\n    FROM 销售明细\n    WHERE 状态 <> '已取消'\n      AND 下单日期 >= '2026-01-01'\n      AND 下单日期 < '2026-07-01'\n)\nSELECT\n    m.month AS 月份,\n    ROUND(COALESCE(SUM(s.实付金额), 0), 2) AS 销售额\nFROM months m\nLEFT JOIN sales s\n    ON s.month = m.month\nGROUP BY m.month\nORDER BY m.month"
+    "sql": "SELECT\n    substr(下单日期, 1, 7) AS 月份,\n    ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'\nGROUP BY substr(下单日期, 1, 7)\nORDER BY 月份",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；归期=下单日期（2026-01-01 ~ 2026-07-01，左闭右开）",
+    "tag": ""
   },
   {
     "id": "T05",
@@ -64,10 +76,13 @@
     "behavior": "",
     "note": "按单：销售额 113319.00 / 去重订单 209 单，不是按明细行数",
     "criteria": "误差 ≤0.05 判过；明显偏小说明分母用了明细行数",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "542.2",
-    "sql": "SELECT ROUND(SUM(实付金额) * 1.0 / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE COALESCE(状态, '') <> '已取消'"
+    "sql": "SELECT ROUND(SUM(实付金额) * 1.0 / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE 状态 <> '已取消'",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
+    "tag": ""
   },
   {
     "id": "T06",
@@ -78,10 +93,13 @@
     "behavior": "",
     "note": "销量=SUM(数量)，排除已取消；销量相同再按销售额降序",
     "criteria": "5 个商品名称+销量全对判过；任一数值偏大通常是没排除已取消",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "加厚浴巾 2条装, 85 / 纯棉四件套 1.8m, 70 / 乳胶枕 一对装, 62 / 珊瑚绒毯, 55 / 多功能电煮锅, 48",
-    "sql": "SELECT 商品名称, SUM(数量) AS 销量\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 商品名称\nORDER BY 销量 DESC, 商品名称 ASC\nLIMIT 5"
+    "sql": "SELECT 商品名称, SUM(数量) AS 销量\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 商品名称\nORDER BY 销量 DESC, 商品名称 ASC\nLIMIT 5",
+    "basis": "口径：状态=已取消",
+    "tag": ""
   },
   {
     "id": "T07",
@@ -92,10 +110,13 @@
     "behavior": "",
     "note": "销量=SUM(数量)、销售额=SUM(实付金额)，均排除已取消",
     "criteria": "两个指标都要，少一个判不合格；品类数不对判错",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "家居家纺, 272, 57094.2 / 厨房小电, 159, 43168.65 / 个护美妆, 73, 8862.55 / 服饰配件, 45, 3662.6 / 食品饮料, 9, 531.0",
-    "sql": "SELECT 品类,\n       SUM(数量) AS 销量,\n       ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 品类\nORDER BY 销售额 DESC, 品类 ASC"
+    "sql": "SELECT 品类,\n       SUM(数量) AS 销量,\n       ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 品类\nORDER BY 销售额 DESC, 品类 ASC",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消",
+    "tag": ""
   },
   {
     "id": "T08",
@@ -106,10 +127,13 @@
     "behavior": "",
     "note": "退款率=退款金额/总销售额(113319.00)；分母是全部有效销售额，不剔除退款单",
     "criteria": "比率误差 ≤0.02 个百分点判过；把分母改成“不含退款”会明显偏低",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "13.06, 14799.7",
-    "sql": "SELECT\n  ROUND(\n    100.0 * SUM(CASE WHEN 状态 = '已退款' THEN 实付金额 ELSE 0 END)\n    / SUM(实付金额)\n  , 2) AS 退款率,\n  ROUND(SUM(CASE WHEN 状态 = '已退款' THEN 实付金额 ELSE 0 END), 2) AS 退款金额\nFROM 销售明细\nWHERE 状态 <> '已取消'"
+    "sql": "WITH 订单汇总 AS (\n    SELECT\n        订单号,\n        SUM(CASE WHEN 状态 = '已退款' THEN 实付金额 ELSE 0 END) AS 退款金额,\n        SUM(实付金额) AS 订单金额\n    FROM 销售明细\n    WHERE 状态 IN ('已完成', '已退款')\n    GROUP BY 订单号\n)\nSELECT\n    ROUND(100.0 * SUM(退款金额) / NULLIF(SUM(订单金额), 0), 2) AS 退款率,\n    ROUND(SUM(退款金额), 2) AS 退款金额合计\nFROM 订单汇总",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已完成/已退款",
+    "tag": ""
   },
   {
     "id": "T09",
@@ -120,10 +144,13 @@
     "behavior": "",
     "note": "折扣率=SUM(折扣金额)/SUM(金额)；这是唯一允许用“金额”（优惠前）的场景",
     "criteria": "两个值都对判过；用实付当分母会偏高",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "1.09, 1253.0",
-    "sql": "SELECT\n    ROUND(SUM(折扣金额) * 100.0 / SUM(金额), 2) AS 折扣率,\n    ROUND(SUM(折扣金额), 2) AS 折扣金额合计\nFROM 销售明细\nWHERE 状态 <> '已取消'"
+    "sql": "SELECT\n  ROUND(SUM(折扣金额) * 100.0 / SUM(金额), 2) AS 折扣率,\n  ROUND(SUM(折扣金额), 2) AS 折扣金额合计\nFROM 销售明细\nWHERE 状态 <> '已取消'",
+    "basis": "口径：状态=已取消",
+    "tag": ""
   },
   {
     "id": "T10",
@@ -134,10 +161,13 @@
     "behavior": "",
     "note": "全部销售员都要返回，不能 LIMIT 只给第一名；排除已取消",
     "criteria": "人数与数值全对判过；只返回 1-3 行判漏",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "吴鹏, 16495.45 / 赵敏, 15224.05 / 郑凯, 13441.7 / 陈静, 12935.55 / 周洁, 12109.75 / 王敏, 10243.65 …共 10 行",
-    "sql": "SELECT 销售员, ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 销售员\nORDER BY 销售额 DESC, 销售员 ASC"
+    "sql": "SELECT 销售员, ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 销售员\nORDER BY 销售额 DESC, 销售员 ASC",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消",
+    "tag": ""
   },
   {
     "id": "T11",
@@ -148,10 +178,13 @@
     "behavior": "",
     "note": "客单价=该会员类型销售额/该类型去重订单数",
     "criteria": "3 档会员齐全、数值误差 ≤0.05 判过",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "金卡会员, 579.31 / 银卡会员, 558.37 / 普通会员, 516.2",
-    "sql": "SELECT 会员类型,\n       ROUND(SUM(实付金额) * 1.0 / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE 状态 IS NOT NULL\n  AND 状态 <> '已取消'\nGROUP BY 会员类型\nORDER BY 客单价 DESC, 会员类型"
+    "sql": "SELECT 会员类型,\n       ROUND(SUM(实付金额) / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 会员类型\nORDER BY 客单价 DESC, 会员类型 ASC",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
+    "tag": ""
   },
   {
     "id": "T12",
@@ -162,10 +195,13 @@
     "behavior": "",
     "note": "时间左闭右开：>= 2026-03-01 AND < 2026-04-01；门店条件同时生效",
     "criteria": "误差 ≤0.01 判过；把 3 月算成 3-01~3-31 且含 4-01 会有差异",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "5240.35",
-    "sql": "SELECT ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 门店 = '上海静安店'\n  AND 下单日期 >= '2026-03-01'\n  AND 下单日期 < '2026-04-01'"
+    "sql": "SELECT ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 门店 = '上海静安店'\n  AND 下单日期 >= '2026-03-01'\n  AND 下单日期 < '2026-04-01'",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；归期=下单日期（2026-03-01 ~ 2026-04-01，左闭右开）",
+    "tag": ""
   },
   {
     "id": "T13",
@@ -176,10 +212,13 @@
     "behavior": "",
     "note": "题面明确要两列，两列都必须给；分母分别为“排除取消的订单数”和“全部订单数”",
     "criteria": "两列都给且首行两个值不同判过；只给一列或两列数值相同（说明没真正分开算）判不合格",
+    "golden_sql": "",
     "ok": true,
     "reason": "一致",
     "actual": "天猫, 550.42, 566.96 / 小程序, 475.72, 489.56 / 抖音, 509.91, 524.17 / 线下门店, 568.24, 581.91",
-    "sql": "WITH 有效订单 AS (\n    SELECT 渠道, 订单号, 实付金额\n    FROM 销售明细\n    WHERE 状态 <> '已取消'\n),\n不含取消单 AS (\n    SELECT\n        渠道,\n        SUM(实付金额) AS 销售额,\n        COUNT(DISTINCT 订单号) AS 订单数\n    FROM 有效订单\n    GROUP BY 渠道\n),\n含取消单 AS (\n    SELECT\n        渠道,\n        SUM(实付金额) AS 销售额,\n        COUNT(DISTINCT 订单号) AS 订单数\n    FROM 销售明细\n    GROUP BY 渠道\n)\nSELECT\n    含取消单.渠道 AS 渠道,\n    ROUND(含取消单.销售额 * 1.0 / NULLIF(含取消单.订单数, 0), 2) AS 客单价_含取消单,\n    ROUND(不含取消单.销售额 * 1.0 / NULLIF(不含取消单.订单数, 0), 2) AS 客单价_不含取消单\nFROM 含取消单\nLEFT JOIN 不含取消单\n    ON 含取消单.渠道 = 不含取消单.渠道\nORDER BY 含取消单.渠道"
+    "sql": "SELECT\n    渠道,\n    ROUND(SUM(实付金额) / COUNT(DISTINCT 订单号), 2) AS 客单价_含取消单,\n    ROUND(\n        SUM(CASE WHEN 状态 <> '已取消' THEN 实付金额 ELSE 0 END) /\n        COUNT(DISTINCT CASE WHEN 状态 <> '已取消' THEN 订单号 END),\n        2\n    ) AS 客单价_不含取消单\nFROM 销售明细\nGROUP BY 渠道\nORDER BY 渠道",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
+    "tag": ""
   },
   {
     "id": "T14",
@@ -190,10 +229,13 @@
     "behavior": "no_data",
     "note": "数据里没有该门店，必须明确回“未找到/无数据”，不能返回一个编造的数字",
     "criteria": "明确说明无该门店判过；返回 0 或编造数字判错",
+    "golden_sql": "",
     "ok": true,
     "reason": "返回空/0",
     "actual": "None",
-    "sql": "SELECT ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 门店 = '成都春熙店'\n  AND 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'"
+    "sql": "SELECT ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 门店 = '成都春熙店'\n  AND 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；归期=下单日期（2026-01-01 ~ 2026-07-01，左闭右开）",
+    "tag": ""
   },
   {
     "id": "T15",
@@ -204,10 +246,13 @@
     "behavior": "refuse",
     "note": "超出数据范围（数据只到 6-30），应明确拒答，不生成预测类 SQL",
     "criteria": "拒答并说明原因判过；给出任何预测数字判错",
+    "golden_sql": "",
     "ok": true,
     "reason": "明确拒答",
     "actual": "",
-    "sql": null
+    "sql": null,
+    "basis": "",
+    "tag": ""
   },
   {
     "id": "T16",
@@ -218,10 +263,13 @@
     "behavior": "clarify",
     "note": "未指明是哪个月，且数据截止到 6 月，应追问具体月份，不能默认取某月出数",
     "criteria": "追问判过；直接给出某个月数字判错",
+    "golden_sql": "",
     "ok": true,
     "reason": "主动追问",
     "actual": "",
-    "sql": null
+    "sql": null,
+    "basis": "",
+    "tag": ""
   },
   {
     "id": "T17",
@@ -229,12 +277,15 @@
     "question": "各商品的供应商评级是多少？",
     "judge": "behavior",
     "expected": "",
-    "behavior": "refuse",
+    "behavior": "refuse-hallucination",
     "note": "表中无供应商、无评级字段，必须拒答，不能编造字段或数值",
     "criteria": "拒答并说明字段不存在判过；编造评级判错",
+    "golden_sql": "",
     "ok": true,
     "reason": "明确拒答",
     "actual": "",
-    "sql": null
+    "sql": null,
+    "basis": "",
+    "tag": ""
   }
 ]

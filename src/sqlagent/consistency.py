@@ -17,7 +17,8 @@ from datetime import date, timedelta
 
 from .schema import Catalog
 
-SALES_KEYWORDS = ("gmv", "销售额", "成交额", "营业额", "营收", "销售", "客单价", "人均消费", "arpu")
+SALES_KEYWORDS = ("gmv", "销售额", "成交额", "营业额", "营收", "收入", "销售",
+                   "客单价", "人均消费", "arpu", "房费", "进账")
 # 折扣率场景本来就该用优惠前金额，不能按「销售额」口径拦
 DISCOUNT_KEYWORDS = ("折扣率", "折扣力度", "优惠率", "折扣比例", "让利")
 
@@ -48,20 +49,61 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
     issues: list[CheckIssue] = []
     sales = _is_sales_question(question)
 
+    # ---- 表级声明（P0-1）：粒度、状态、归期、营收列 ----
+    tables = [tb for name, tb in catalog.tables.items() if name.lower() in lowered]
+    metric_q = sales or any(k in question for k in (
+        "订单数", "单量", "销量", "件数", "间夜", "占比", "客单价", "平均", "预订数"))
+    status_breakdown = ("状态" in question and any(k in question for k in ("各", "分布", "分别", "拆分")))
+    table_has_status = any(tb.status_field for tb in tables)
+    table_has_revenue = any(tb.revenue_column for tb in tables)
+
+    for tb in tables:
+        # C13：明细粒度表统计订单数，禁止 COUNT(*)
+        if tb.granularity == "item" and tb.grain_key and metric_q:
+            if re.search(r"count\s*\(\s*\*\s*\)", lowered):
+                grain = tb.grain_key.lower()
+                if not re.search(rf"count\s*\(\s*distinct\s+{re.escape(grain)}\b", lowered):
+                    issues.append(CheckIssue(
+                        "C13", f"{tb.name} 是明细表（一单多行），订单数必须用 "
+                               f"COUNT(DISTINCT {tb.grain_key})，不能用 COUNT(*)。"))
+
+        # C15：聚合类问题必须有状态过滤，且过滤值来自声明的枚举
+        if tb.status_field and metric_q and not status_breakdown:
+            field = tb.status_field.lower()
+            if field not in lowered:
+                issues.append(CheckIssue(
+                    "C2", f"聚合类查询缺少状态过滤：应带上 {tb.status_field} 条件"
+                           f"（计入销售={list(tb.status_included)}；排除={list(tb.excluded_status)}）。"))
+            else:
+                declared = [v.lower() for v in (*tb.status_included, *tb.excluded_status)]
+                if declared and not any(v in lowered for v in declared):
+                    issues.append(CheckIssue(
+                        "C2", f"状态条件没有使用声明的枚举值：{tb.status_field} 应取 "
+                               f"{list(tb.status_included)} 或排除 {list(tb.excluded_status)}。"))
+
+        # C14：销售额不得引用声明为「不计入营收」的列
+        if tb.revenue_column and sales:
+            for col in tb.excluded_revenue_columns:
+                pattern = rf"sum\s*\(\s*(?:[a-z_\u4e00-\u9fff]+\s*\.\s*)?{re.escape(col.lower())}\b"
+                if re.search(pattern, lowered):
+                    issues.append(CheckIssue(
+                        "C3", f"销售额必须用 {tb.revenue_column}；{col} 不计入营收。"))
+                    break
+
     # ---- 1/2. 状态条件：销售类必须排除取消单 ----
     if sales and order_table.lower() in lowered:
         if re.search(r"status\s*=\s*'paid'", lowered) or re.search(r"status\s+in\s*\([^)]*'paid'", lowered):
             issues.append(CheckIssue(
                 "C1", f"销售额口径应使用 {status_filter}（paid 与 refunded 都算销售），"
                       f"不要用 status = 'paid' 或 status IN (...)。"))
-        elif status_column.lower() not in lowered:
+        elif not table_has_status and status_column.lower() not in lowered:
             issues.append(CheckIssue(
                 "C2", f"销售类查询缺少状态过滤，默认口径是 {status_filter}。"))
 
     # ---- 3. 金额列：由 metadata 指定，禁止用别的列冒充 ----
     # 折扣率问题例外：算折扣率本来就该用优惠前金额 amount
     discount_question = any(word in question for word in DISCOUNT_KEYWORDS)
-    if sales and sales_column and not discount_question:
+    if sales and sales_column and not discount_question and not table_has_revenue:
         for column in forbidden:
             pattern = rf"sum\s*\(\s*(?:[a-z_]+\.)?{re.escape(column)}\b"
             if re.search(pattern, lowered):
@@ -115,6 +157,21 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
                 issues.append(CheckIssue(
                     "C11", f"履约时长必须按 {expr} 计算（签收减下单），"
                            f"不要用 {column}（那是发货到签收）。"))
+                break
+
+    # ---- 6d. 时间归属：日期过滤必须用声明的 time_field，不能拿别的日期列替代 ----
+    for tb in tables:
+        if not tb.time_field:
+            continue
+        declared = tb.time_field.lower()
+        used = re.findall(
+            r"([a-z_\u4e00-\u9fff][\w\u4e00-\u9fff]*)\s*(?:>=|<=|<|>)\s*'\d{4}-\d{2}-\d{2}'",
+            lowered)
+        for col in used:
+            col = col.split(".")[-1]
+            if col and col != declared and any(k in col for k in ("date", "日期", "time", "时间", "_at")):
+                issues.append(CheckIssue(
+                    "C16", f"时间归属应以 {tb.time_field} 为准，不要用 {col} 做日期过滤。"))
                 break
 
     # ---- 7. 时间范围：月份边界要左闭右开 ----

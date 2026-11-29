@@ -10,7 +10,10 @@
     "按月展示时字段值统一用 YYYY-MM 格式（如 2026-07），不要只给两位月份。",
     "join 明细表或退款表后汇总订单金额时，必须先在子查询里按 order_id 聚合去重，否则一单多行会把金额重复累加（行放大）。",
     "退款记录独立统计，不按订单状态过滤；退款率的分母才是有效的 GMV（status <> 'cancelled'）。",
-    "列表型问题（哪些 / 排名 / Top N）除 ID 外要带上可识别的名称列（如 product_name、supplier），否则用户看不出是哪条。"
+    "列表型问题（哪些 / 排名 / Top N）除 ID 外要带上可识别的名称列（如 product_name、supplier），否则用户看不出是哪条。",
+    "所有汇总、计数、件数类指标（销量、件数、间夜数、订单数、占比）使用与销售额完全相同的状态过滤，不得只对金额过滤。",
+    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日；归期以表声明的 time_field 为准，不得用于预订日期/下单日期替代入住日期这类错误字段。",
+    "refunded 仍算销售，cancelled 排除；退款金额单独用 refunds 表统计。"
   ],
   "tables": {
     "orders": {
@@ -104,6 +107,23 @@
           "type": "TEXT",
           "comment": "支付方式"
         }
+      ],
+      "granularity": "item",
+      "grain_key": "order_id",
+      "status_field": "status",
+      "status_values": {
+        "计入销售": [
+          "paid",
+          "refunded"
+        ],
+        "排除": [
+          "cancelled"
+        ]
+      },
+      "time_field": "order_date",
+      "revenue_column": "pay_amount",
+      "excluded_revenue_columns": [
+        "amount"
       ]
     },
     "products": {
