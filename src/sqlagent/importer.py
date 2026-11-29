@@ -244,7 +244,7 @@ def _normalize_rows(rows: list[list], header_row: int = 0) -> tuple[list[str], l
 
 
 def import_file(path: Path, source: str | None = None, title: str | None = None,
-                register: bool = True) -> ImportResult:
+                register: bool = True, table_prefix: str = "") -> ImportResult:
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".csv":
@@ -271,7 +271,7 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
             columns, body = _normalize_rows(raw_rows)
             if not columns or not body:
                 continue
-            table_name = _safe_name(sheet_name, f"table{index + 1}")
+            table_name = _safe_name(f"{table_prefix}{sheet_name}", f"table{index + 1}")
             types = []
             for col_index in range(len(columns)):
                 values = [row[col_index] for row in body[:2000]]

@@ -88,17 +88,21 @@ HALLUCINATION_PROBES = [
 # ---------------------------------------------------------------------------
 
 def _normalize(value):
-    """把「同一数据的不同序列化」归一化。
+    """归一化后再比较，避免「先汇总后取整」与「先取整后汇总」的 1 分钱差异被判成错。
 
-    例如年份 `2025` 与 `'2025'`、月份 `1` 与 `'01'`：值相同，只是类型/补零不同。
-    这不是放宽口径——数值本身仍要完全相等，只是不再因序列化差异判错。
+    - 金额类（|v| >= 1）：保留 2 位，即按分比较
+    - 比率类（|v| < 1）：保留 4 位
+    - 纯数字字符串按数值处理：'2025' 与 2025 是同一条数据的不同序列化
     """
+    if isinstance(value, bool):
+        return value
     if isinstance(value, float):
-        return round(value, 6)
+        return round(value, 2) if abs(value) >= 1 else round(value, 4)
     if isinstance(value, str):
         text = value.strip()
         if re.fullmatch(r"-?\d+(\.\d+)?", text):
-            return float(text)
+            number = float(text)
+            return round(number, 2) if abs(number) >= 1 else round(number, 4)
     return value
 
 

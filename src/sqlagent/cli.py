@@ -44,7 +44,7 @@ def _print_table(columns: list[str], rows: list[tuple]) -> None:
         print("  " + " | ".join(t.ljust(widths[i])[:28] for i, t in enumerate(line)))
 
 
-def _import(path_str: str, source: str | None) -> int:
+def _import(path_str: str, source: str | None, table_prefix: str = "") -> int:
     from .importer import import_file
 
     path = Path(path_str)
@@ -52,7 +52,7 @@ def _import(path_str: str, source: str | None) -> int:
         print(f"找不到文件：{path}")
         return 1
     try:
-        result = import_file(path, source=source)
+        result = import_file(path, source=source, table_prefix=table_prefix)
     except Exception as exc:
         print(f"导入失败：{exc}")
         return 2
@@ -184,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8000, help="Web 端口")
     parser.add_argument("--import", dest="import_path", metavar="FILE",
                         help="导入 CSV / Excel 表格，注册成可查询的数据源")
+    parser.add_argument("--table-prefix", default="",
+                        help="给导入的表加前缀，避免与现有库重名（如 raw_）")
     parser.add_argument("--db", default=None, help="数据库路径")
     parser.add_argument("--source", default=None, help="数据源名（见 datasources.json）")
     parser.add_argument("--show-tables", action="store_true", help="只打印召回到的表")
@@ -197,10 +199,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.import_path:
-        return _import(args.import_path, args.source)
+        return _import(args.import_path, args.source, args.table_prefix)
 
-    cfg = load_config(mock=True if args.mock else None, db_path=args.db,
-                      source=args.source)
+    try:
+        cfg = load_config(mock=True if args.mock else None, db_path=args.db,
+                          source=args.source)
+    except ValueError as exc:
+        print(f"[错误] {exc}")
+        return 2
     if args.no_clarify:
         from dataclasses import replace
         cfg = replace(cfg, clarify=False)

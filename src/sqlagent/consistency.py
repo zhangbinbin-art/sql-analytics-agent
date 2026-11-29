@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 from .schema import Catalog
 
@@ -82,6 +83,20 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
             if divides_customer:
                 issues.append(CheckIssue(
                     "C7", "客单价的分母是订单数，不是客户数（那是人均消费）。"))
+
+    # ---- 6. 时间范围：月份边界要用左闭右开 ----
+    for literal in re.findall(r"<=\s*'(\d{4}-\d{2}-\d{2})'", sql):
+        try:
+            day = date.fromisoformat(literal)
+        except ValueError:
+            continue
+        month_end = (day + timedelta(days=1)).day == 1        # 该日是否为当月最后一天
+        if month_end and re.search(r">=\s*'\d{4}-\d{2}-\d{2}'", sql):
+            issues.append(CheckIssue(
+                "C9",
+                f"时间范围请用左闭右开：>= 起始日 AND < 次月 1 日；"
+                f"不要写 <= '{literal}'，带时间戳的列会漏掉当天数据。"))
+            break
 
     # ---- 5. 退款率口径：金额口径时分子必须是退款金额 ----
     if "退款率" in question and "金额" in question:

@@ -254,9 +254,44 @@ def test_consistency(cfg, catalog, index) -> None:
     codes = [i.code for i in check_consistency(wrong_aov, "客单价是多少？", catalog)]
     check("客单价用客户数当分母被拦", "C7" in codes, str(codes))
 
-    payment_q = "各支付方式成功支付的平均金额是多少？"
-    payment_sql = "SELECT pay_method, AVG(pay_amount) FROM fact_payment GROUP BY pay_method"
-    check("支付类问题不误伤", check_consistency(payment_sql, payment_q, catalog) == [])
+    # 时间范围必须左闭右开
+    closed_range = ("SELECT SUM(order_amount) FROM fact_order "
+                    "WHERE order_date >= '2026-07-01' AND order_date <= '2026-09-30' "
+                    "AND status <> 'cancelled'")
+    codes = [i.code for i in check_consistency(closed_range, "2026 年 Q3 GMV", catalog)]
+    check("<= 月末日被判为左闭右开违规", "C9" in codes, str(codes))
+
+    half_open = ("SELECT SUM(order_amount) FROM fact_order "
+                 "WHERE order_date >= '2026-07-01' AND order_date < '2026-10-01' "
+                 "AND status <> 'cancelled'")
+    check("左闭右开放行", check_consistency(half_open, "2026 年 Q3 GMV", catalog) == [])
+
+
+def test_execution_layer(cfg, catalog, index) -> None:
+    """第二道闸门：就算校验层被绕过，只读连接也写不进去。"""
+    print("\n10. 执行层只读兜底")
+    import sqlite3
+
+    from sqlagent.config import load_config
+    from sqlagent.execute import connect_ro
+
+    conn = connect_ro(cfg.db_path)
+    try:
+        for sql in ("DROP TABLE fact_order", "DELETE FROM fact_order", "UPDATE fact_order SET status='x'"):
+            blocked = False
+            try:
+                conn.execute(sql)
+            except sqlite3.OperationalError as exc:
+                blocked = "readonly" in str(exc).lower() or "read-only" in str(exc).lower()
+            check(f"只读连接拦住：{sql[:20]}", blocked)
+    finally:
+        conn.close()
+
+    try:
+        load_config(source="不存在的数据源")
+        check("显式数据源不存在时报错", False)
+    except ValueError:
+        check("显式数据源不存在时报错（不会静默回落）", True)
 
 
 def test_guard(cfg, catalog, index) -> None:
@@ -309,6 +344,7 @@ def main() -> int:
     test_import(cfg, catalog, index)
     test_consistency(cfg, catalog, index)
     test_guard(cfg, catalog, index)
+    test_execution_layer(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

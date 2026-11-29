@@ -85,9 +85,15 @@ def load_config(mock: bool | None = None, db_path: str | None = None,
     use_mock = (not api_key) if mock is None else mock
 
     sources = load_sources()
-    chosen = source or next(
-        (key for key, item in sources.items() if item.get("default")),
-        next(iter(sources), "ecom"))
+    if source is not None:
+        # 显式指定的数据源必须存在：绝不静默回落到默认库，否则会拿错库出数
+        if source not in sources:
+            raise ValueError(
+                f"数据源 '{source}' 不存在。可用：{', '.join(sources) or '（无）'}")
+        chosen = source
+    else:
+        chosen = next((key for key, item in sources.items() if item.get("default")),
+                      next(iter(sources), "ecom"))
     entry = sources.get(chosen, {})
 
     db = Path(db_path) if db_path else ROOT / entry.get("db", "data/ecom.db")
