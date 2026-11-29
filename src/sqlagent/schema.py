@@ -52,6 +52,8 @@ class Catalog:
     metrics: list[Metric] = field(default_factory=list)
     few_shots: list[dict] = field(default_factory=list)
     rules: tuple[str, ...] = ()
+    # 口径自检配置（每个库自己的列语义，不能跨库套用）
+    checks: dict = field(default_factory=dict)
 
     def ddl(self, names: list[str] | tuple[str, ...]) -> str:
         """把指定表渲染成带中文注释的伪 DDL。"""
@@ -118,4 +120,5 @@ def load_catalog(path: Path) -> Catalog:
         metrics=metrics,
         few_shots=raw.get("few_shots", []),
         rules=tuple(raw.get("rules", [])),
+        checks=raw.get("checks", {}),
     )

@@ -5,9 +5,8 @@
 - validate 管「能不能跑、危不危险」
 - 这里管「跑出来是不是同一个口径」
 
-为什么必须做：同一个问题分两次问，模型可能一次用 order_amount、一次用 pay_amount，
-或者一次 status<>'cancelled'、一次 status='paid'。两次都"能跑"，
-但数字对不上，用户会以为是数据错了。
+**规则来自 metadata 的 `checks`，不是写死的**——不同库的金额列语义可能相反
+（电商库 GMV 用 order_amount，网店库 GMV 用 pay_amount），写死就会把对的判成错的。
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ from datetime import date, timedelta
 from .schema import Catalog
 
 SALES_KEYWORDS = ("gmv", "销售额", "成交额", "营业额", "营收", "销售", "客单价", "人均消费", "arpu")
-SALES_METRIC_KEYWORDS = ("客单价", "人均消费", "arpu", "aov")
 
 
 @dataclass(frozen=True)
@@ -37,72 +35,63 @@ def _is_sales_question(question: str) -> bool:
 
 
 def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
+    config = getattr(catalog, "checks", {}) or {}
+    sales_column = config.get("sales_amount_column")
+    forbidden = tuple(config.get("forbidden_sales_columns") or ())
+    order_table = config.get("order_table", "fact_order")
+    status_filter = config.get("status_filter", "status <> 'cancelled'")
+
     lowered = sql.lower()
     issues: list[CheckIssue] = []
     sales = _is_sales_question(question)
 
-    # ---- 1. 状态条件：销售额不能用 status = 'paid'，必须是 <> 'cancelled' ----
-    if sales and "fact_order" in lowered:
+    # ---- 1/2. 状态条件：销售类必须排除取消单 ----
+    if sales and order_table.lower() in lowered:
         if re.search(r"status\s*=\s*'paid'", lowered) or re.search(r"status\s+in\s*\([^)]*'paid'", lowered):
             issues.append(CheckIssue(
-                "C1",
-                "销售额口径应使用 status <> 'cancelled'（paid 与 refunded 都算销售），"
-                "不要用 status = 'paid' 或 status IN (...)。"))
+                "C1", f"销售额口径应使用 {status_filter}（paid 与 refunded 都算销售），"
+                      f"不要用 status = 'paid' 或 status IN (...)。"))
         elif "status" not in lowered:
             issues.append(CheckIssue(
-                "C2",
-                "销售类查询缺少状态过滤，默认口径是 status <> 'cancelled'。"))
+                "C2", f"销售类查询缺少状态过滤，默认口径是 {status_filter}。"))
 
-    # ---- 2. 金额列：销售额一律用 order_amount，不许换成 pay_amount ----
-    if sales:
-        if re.search(r"sum\s*\(\s*(o\.)?pay_amount", lowered):
-            issues.append(CheckIssue(
-                "C3",
-                "销售额一律用 order_amount（商品实付、不含运费）；"
-                "禁止用 pay_amount 代替——它含运费，且只统计成功支付。"))
-        if re.search(r"sum\s*\(\s*(o\.)?shipping_fee", lowered):
-            issues.append(CheckIssue(
-                "C4",
-                "销售额不含运费，不能把 shipping_fee 加进 GMV。"))
+    # ---- 3. 金额列：由 metadata 指定，禁止用别的列冒充 ----
+    if sales and sales_column:
+        for column in forbidden:
+            pattern = rf"sum\s*\(\s*(?:[a-z_]+\.)?{re.escape(column)}\b"
+            if re.search(pattern, lowered):
+                issues.append(CheckIssue(
+                    "C3", f"销售额一律用 {sales_column}；禁止用 {column} 代替（口径不同）。"))
 
-    # ---- 3. 订单数：明细表是一单多行，必须 count(distinct order_id) ----
-    if re.search(r"count\s*\(\s*\*\s*\)", lowered) and "fact_order_item" in lowered:
+    # ---- 4. 订单数：明细表一单多行 ----
+    if re.search(r"count\s*\(\s*\*\s*\)", lowered) and re.search(r"明细|order_item", lowered):
         issues.append(CheckIssue(
-            "C5",
-            "连接明细表时 count(*) 会把一单多行重复计数，订单数请用 count(distinct order_id)。"))
+            "C5", "连接明细表时 count(*) 会把一单多行重复计数，订单数请用 count(distinct order_id)。"))
 
-    # ---- 4. 客单价 vs 人均消费不能混 ----
-    if any(word in question.lower() for word in SALES_METRIC_KEYWORDS):
-        divides_customer = re.search(r"/\s*count\s*\(\s*distinct\s+[a-z_]*customer_id", lowered)
-        divides_order = re.search(r"/\s*count\s*\(\s*distinct\s+[a-z_]*order_id", lowered)
-        if "人均" in question or "arpu" in question.lower():
-            if divides_order:
-                issues.append(CheckIssue(
-                    "C6", "人均消费（ARPU）的分母是下单客户数，不是订单数。"))
-        elif "客单价" in question:
-            if divides_customer:
-                issues.append(CheckIssue(
-                    "C7", "客单价的分母是订单数，不是客户数（那是人均消费）。"))
+    # ---- 5. 客单价 vs 人均消费 ----
+    if "人均" in question or "arpu" in question.lower():
+        if re.search(r"/\s*count\s*\(\s*distinct\s+[a-z_]*order_id", lowered):
+            issues.append(CheckIssue("C6", "人均消费（ARPU）的分母是下单客户数，不是订单数。"))
+    elif "客单价" in question:
+        if re.search(r"/\s*count\s*\(\s*distinct\s+[a-z_]*user_id", lowered) or \
+           re.search(r"/\s*count\s*\(\s*distinct\s+[a-z_]*customer_id", lowered):
+            issues.append(CheckIssue("C7", "客单价的分母是订单数，不是客户数（那是人均消费）。"))
 
-    # ---- 6. 时间范围：月份边界要用左闭右开 ----
+    # ---- 6. 退款率按金额口径时，分子必须是退款金额 ----
+    if "退款率" in question and "金额" in question and "refund_amount" not in lowered:
+        issues.append(CheckIssue("C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))
+
+    # ---- 7. 时间范围：月份边界要左闭右开 ----
     for literal in re.findall(r"<=\s*'(\d{4}-\d{2}-\d{2})'", sql):
         try:
             day = date.fromisoformat(literal)
         except ValueError:
             continue
-        month_end = (day + timedelta(days=1)).day == 1        # 该日是否为当月最后一天
-        if month_end and re.search(r">=\s*'\d{4}-\d{2}-\d{2}'", sql):
+        if (day + timedelta(days=1)).day == 1 and re.search(r">=\s*'\d{4}-\d{2}-\d{2}'", sql):
             issues.append(CheckIssue(
-                "C9",
-                f"时间范围请用左闭右开：>= 起始日 AND < 次月 1 日；"
-                f"不要写 <= '{literal}'，带时间戳的列会漏掉当天数据。"))
+                "C9", f"时间范围请用左闭右开：>= 起始日 AND < 次月 1 日；"
+                      f"不要写 <= '{literal}'，带时间戳的列会漏掉当天数据。"))
             break
-
-    # ---- 5. 退款率口径：金额口径时分子必须是退款金额 ----
-    if "退款率" in question and "金额" in question:
-        if "refund_amount" not in lowered:
-            issues.append(CheckIssue(
-                "C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))
 
     return issues
 

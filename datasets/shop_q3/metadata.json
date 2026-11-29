@@ -1,0 +1,316 @@
+{
+  "database": "网店销售数据集 2026Q3（1333 行明细 / 900 单 / 320 用户）",
+  "rules": [
+    "GMV / 销售额 / 客单价 / ARPU 一律用 pay_amount（实付金额），条件 status <> 'cancelled'。",
+    "amount 是优惠前金额（quantity × unit_price），禁止用于任何销售额统计，只可用于计算折扣率。",
+    "订单数用 count(distinct order_id)；订单明细表一行一个商品，count(*) 会重复计数。",
+    "客单价 = SUM(pay_amount) / COUNT(DISTINCT order_id)；人均消费 ARPU = SUM(pay_amount) / COUNT(DISTINCT user_id)。",
+    "退款率 = SUM(refund_amount) / SUM(pay_amount)，分母是含退款单的 GMV；refunded 订单算销售，不剔除。",
+    "时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日。"
+  ],
+  "tables": {
+    "订单明细": {
+      "name": "订单明细",
+      "comment": "订单明细事实表，1333 行，一行一个商品；900 单、320 用户",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "order_id",
+          "type": "TEXT",
+          "comment": "订单号。明细表一行一个商品，一单可能多行，订单数要 count(distinct order_id)"
+        },
+        {
+          "name": "order_date",
+          "type": "TEXT",
+          "comment": "下单日期，格式 YYYY-MM-DD"
+        },
+        {
+          "name": "station",
+          "type": "TEXT",
+          "comment": "站点/地区"
+        },
+        {
+          "name": "currency",
+          "type": "TEXT",
+          "comment": "币种"
+        },
+        {
+          "name": "channel",
+          "type": "TEXT",
+          "comment": "下单渠道：google/facebook/tiktok/affiliate/organic/email"
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "comment": "下单用户 ID"
+        },
+        {
+          "name": "member_level",
+          "type": "TEXT",
+          "comment": "会员等级：normal/silver/gold"
+        },
+        {
+          "name": "sku_id",
+          "type": "TEXT",
+          "comment": "商品 SKU"
+        },
+        {
+          "name": "product_name",
+          "type": "TEXT",
+          "comment": "商品名称"
+        },
+        {
+          "name": "category",
+          "type": "TEXT",
+          "comment": "商品品类"
+        },
+        {
+          "name": "quantity",
+          "type": "INTEGER",
+          "comment": "购买件数"
+        },
+        {
+          "name": "unit_price",
+          "type": "REAL",
+          "comment": "单价（原币）"
+        },
+        {
+          "name": "amount",
+          "type": "REAL",
+          "comment": "优惠前金额 = quantity × unit_price。【禁止用于 GMV】只可用于计算折扣率"
+        },
+        {
+          "name": "discount_amount",
+          "type": "REAL",
+          "comment": "折扣金额（原币）"
+        },
+        {
+          "name": "pay_amount",
+          "type": "REAL",
+          "comment": "实付金额（原币）= amount - discount_amount。GMV / 销售额 / 客单价 / ARPU 一律用它"
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "comment": "订单状态：paid / refunded / cancelled。销售类指标用 status <> 'cancelled'"
+        },
+        {
+          "name": "payment_method",
+          "type": "TEXT",
+          "comment": "支付方式"
+        }
+      ]
+    },
+    "商品维表": {
+      "name": "商品维表",
+      "comment": "商品维度表，36 个 SKU，6 个品类",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "sku_id",
+          "type": "TEXT",
+          "comment": "商品 SKU"
+        },
+        {
+          "name": "product_name",
+          "type": "TEXT",
+          "comment": "商品名称"
+        },
+        {
+          "name": "category",
+          "type": "TEXT",
+          "comment": "品类"
+        },
+        {
+          "name": "unit_price",
+          "type": "REAL",
+          "comment": "标价"
+        },
+        {
+          "name": "cost_price",
+          "type": "REAL",
+          "comment": "成本价"
+        },
+        {
+          "name": "gross_margin",
+          "type": "REAL",
+          "comment": "毛利率"
+        },
+        {
+          "name": "supplier",
+          "type": "TEXT",
+          "comment": "供应商"
+        },
+        {
+          "name": "launch_date",
+          "type": "TEXT",
+          "comment": "上架日期"
+        },
+        {
+          "name": "is_active",
+          "type": "TEXT",
+          "comment": "是否在售"
+        }
+      ]
+    },
+    "用户维表": {
+      "name": "用户维表",
+      "comment": "用户维度表，320 人",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "comment": "用户 ID"
+        },
+        {
+          "name": "register_date",
+          "type": "TEXT",
+          "comment": "注册日期"
+        },
+        {
+          "name": "member_level",
+          "type": "TEXT",
+          "comment": "会员等级"
+        },
+        {
+          "name": "city",
+          "type": "TEXT",
+          "comment": "城市"
+        },
+        {
+          "name": "station",
+          "type": "TEXT",
+          "comment": "所属站点"
+        }
+      ]
+    },
+    "退款记录": {
+      "name": "退款记录",
+      "comment": "退款事实表，86 条",
+      "synonyms": [],
+      "related": [],
+      "columns": [
+        {
+          "name": "refund_id",
+          "type": "TEXT",
+          "comment": "退款单号"
+        },
+        {
+          "name": "order_id",
+          "type": "TEXT",
+          "comment": "对应订单"
+        },
+        {
+          "name": "refund_date",
+          "type": "TEXT",
+          "comment": "退款日期"
+        },
+        {
+          "name": "refund_amount",
+          "type": "REAL",
+          "comment": "退款金额（原币）。退款率分子"
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "comment": "退款原因"
+        },
+        {
+          "name": "payment_method",
+          "type": "TEXT",
+          "comment": "原支付方式"
+        },
+        {
+          "name": "station",
+          "type": "TEXT",
+          "comment": "站点"
+        }
+      ]
+    }
+  },
+  "metrics": [
+    {
+      "name": "GMV",
+      "aliases": [
+        "GMV",
+        "销售额",
+        "成交额",
+        "营收"
+      ],
+      "definition": "sum(pay_amount) where status <> 'cancelled'",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    },
+    {
+      "name": "订单数",
+      "aliases": [
+        "订单数",
+        "单量",
+        "多少单"
+      ],
+      "definition": "count(distinct order_id) where status <> 'cancelled'",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    },
+    {
+      "name": "客单价",
+      "aliases": [
+        "客单价",
+        "AOV"
+      ],
+      "definition": "sum(pay_amount) / count(distinct order_id)",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    },
+    {
+      "name": "人均消费",
+      "aliases": [
+        "人均消费",
+        "ARPU",
+        "人均"
+      ],
+      "definition": "sum(pay_amount) / count(distinct user_id)",
+      "ambiguous": false,
+      "tables": [
+        "订单明细"
+      ]
+    },
+    {
+      "name": "退款率",
+      "aliases": [
+        "退款率"
+      ],
+      "definition": "sum(refund_amount) / sum(pay_amount)",
+      "ambiguous": false,
+      "tables": [
+        "退款记录",
+        "订单明细"
+      ]
+    }
+  ],
+  "few_shots": [
+    {
+      "type": "join",
+      "question": "2026 年第三季度各渠道的 GMV 是多少？",
+      "sql": "SELECT channel, ROUND(SUM(pay_amount), 2) AS gmv FROM 订单明细 WHERE status <> 'cancelled' GROUP BY channel ORDER BY gmv DESC"
+    }
+  ],
+  "checks": {
+    "sales_amount_column": "pay_amount",
+    "forbidden_sales_columns": [
+      "amount"
+    ],
+    "order_table": "订单明细",
+    "status_filter": "status <> 'cancelled'"
+  }
+}

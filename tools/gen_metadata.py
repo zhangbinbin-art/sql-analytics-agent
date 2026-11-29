@@ -295,9 +295,22 @@ RULES = [
     "只有用户明确说「含取消单」「含退款单」时，才把对应订单纳入计算。",
     "客单价 = 有效订单总 GMV / 有效订单数（按单）；人均消费 = 总 GMV / 下单用户数（按人）。两者不可互相替代。",
     "时间范围一律左闭右开：>= 起始日 AND < 次月 1 日；不要用 <= 月末日，也不要用 BETWEEN。",
+    "金额一律是站点原币（USD/EUR/JPY/GBP），跨站点汇总或比较必须先乘 fx_rate_to_usd 折算成美元。",
+    "fact_order.order_amount 已是明细汇总的冗余字段，用它算金额就不要再 join fact_order_item 求和，否则会翻倍。",
+    "枚举值：站点 US/DE/JP/UK/FR；订单状态 paid/shipped/delivered/cancelled/refunded；"
+    "注册渠道 google/facebook/tiktok/affiliate/organic/email。",
 ]
 for _metric in METRICS:
     _metric["tables"] = METRIC_TABLES.get(_metric["name"], [])
+
+
+# 口径自检配置：每个库自己的金额列语义，由 consistency.py 读取
+CHECKS = {
+    "sales_amount_column": "order_amount",
+    "forbidden_sales_columns": ["pay_amount", "shipping_fee"],
+    "order_table": "fact_order",
+    "status_filter": "status <> 'cancelled'",
+}
 
 
 # few-shot：按 type 选取，别随机三连
@@ -361,6 +374,7 @@ def main() -> int:
     payload = {
         "database": DB_NAME,
         "rules": RULES,
+        "checks": CHECKS,
         "tables": out_tables,
         "metrics": METRICS,
         "few_shots": FEW_SHOTS,
