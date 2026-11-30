@@ -44,5 +44,10 @@
     "label": "启明办公_2026上半年_B2B销售明细_可上传",
     "db": "data/imports/启明办公_2026上半年_B2B销售明细_可上传.db",
     "metadata": "data/imports/启明办公_2026上半年_B2B销售明细_可上传-metadata.json"
+  },
+  "茶饮连锁_2026上半年_销售明细_可上传": {
+    "label": "茶饮连锁_2026上半年_销售明细_可上传",
+    "db": "data/imports/茶饮连锁_2026上半年_销售明细_可上传.db",
+    "metadata": "data/imports/茶饮连锁_2026上半年_销售明细_可上传-metadata.json"
   }
 }

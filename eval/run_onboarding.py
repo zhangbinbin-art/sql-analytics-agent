@@ -69,6 +69,13 @@ def run_case(case: dict, confirm: bool, rounds: int = 1) -> dict:
     clean_ok = columns == case["columns"]
 
     draft = build_draft(result.db_path, table)
+    template_info: dict = {}
+    if case.get("wrong_template"):
+        from sqlagent.templates import apply_to_draft
+        templated = apply_to_draft(draft, case["wrong_template"])
+        template_info = {"dropped": templated.get("template_dropped", []),
+                         "revenue_after_template": templated.get("revenue_column")}
+        draft = templated            # 模拟「套了模板再确认」
     fields = case["fields"]
     hits = {
         "revenue": draft["revenue_column"] == fields["revenue_column"],
@@ -97,11 +104,33 @@ def run_case(case: dict, confirm: bool, rounds: int = 1) -> dict:
     after = []
     if confirm:
         cfg = load_config(source=source)
-        apply_draft(cfg.metadata_path, {"table": table, **fields})
+        if case.get("wrong_template"):
+            # 用被模板污染的草稿去确认（历史上就是这样把 metadata 写坏的）
+            applied = {"table": table,
+                       "revenue_column": draft["revenue_column"],
+                       "excluded_revenue_columns": draft["excluded_revenue_columns"],
+                       "status_column": draft["status_column"],
+                       "status_values": draft["status_values"],
+                       "time_field": draft["time_field"],
+                       "granularity": draft["granularity"],
+                       "grain_key": draft["grain_key"]}
+        else:
+            applied = {"table": table, **fields}
+        result_apply = apply_draft(cfg.metadata_path, applied)
+        if case.get("wrong_template"):
+            meta = json.loads(cfg.metadata_path.read_text(encoding="utf-8"))
+            saved = meta["tables"][table]
+            real_columns = {c["name"] for c in saved.get("columns", [])}
+            template_info.update({
+                "confirmed_revenue": saved.get("revenue_column"),
+                "revenue_is_real_column": saved.get("revenue_column") in real_columns,
+                "dropped_by_apply": result_apply.get("dropped", []),
+            })
         after = [ask_all("确认后") for _ in range(rounds)]
 
     return {"id": case["id"], "note": case["note"], "clean_ok": clean_ok,
-            "hits": hits, "before": before, "after": after}
+            "hits": hits, "before": before, "after": after,
+            "template": template_info}
 
 
 def main() -> int:
@@ -127,7 +156,13 @@ def main() -> int:
         field_hits = sum(item["hits"].values())
         before_ok = sum(1 for q in item["before"][0] if q["ok"])
         after_ok = sum(1 for q in item["after"][0] if q["ok"]) if item["after"] else 0
-        print(f"  {item['id']} {item['note']:<24} 清洗{'✓' if item['clean_ok'] else '✗'} "
+        tpl = item.get("template") or {}
+        tpl_mark = ""
+        if tpl:
+            ok_tpl = (tpl.get("revenue_is_real_column") is not False)
+            tpl_mark = f" 模板{'✓' if ok_tpl else '✗'}"
+        print(f"  {item['id']} {item['note']:<24} 清洗{'✓' if item['clean_ok'] else '✗'}"
+              f"{tpl_mark} "
               f"字段 {field_hits}/5  未确认 {before_ok}/{len(item['before'][0])}"
               + (f"  确认后 {after_ok}/{len(item['after'][0])}" if item["after"] else ""))
 

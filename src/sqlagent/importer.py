@@ -273,7 +273,8 @@ def _pick(columns: list[str], hints) -> str | None:
 MONEY_WORDS = ("金额", "费", "收入", "销售额", "价格", "单价", "价", "额",
                 "amount", "price", "revenue", "total", "gmv", "fee", "charge")
 MONEY_EXCLUDE = ("优惠", "折扣", "discount", "运费", "shipping", "服务费", "service",
-                 "退款", "refund", "实付", "paid", "税", "tax", "成本", "cost")
+                 "退款", "refund", "实付", "paid", "税额", "税率", "tax_amount",
+                 "tax_rate", "成本", "cost")
 ID_EXTRA = ("编号", "id", "序号")
 
 
@@ -311,13 +312,14 @@ def _choose_revenue(names: list[str], numeric: list[str], total):
                   if any(w in c.lower() for w in MONEY_WORDS)
                   and not any(w in c.lower() for w in MONEY_EXCLUDE)
                   and not any(w in c.lower() for w in ("实付", "paid"))]
-    # 毛额优先取「商品金额/房费/原价」这类合计列，单价只是单价，不能当营收
-    gross = next((c for c in candidates if any(k in c for k in ("商品", "房费", "原价", "金额"))), "")
+    # 毛额只从「金额类」列里选；单价是单位价格，不能当营收
+    amount_like = [c for c in candidates if "金额" in c or "amount" in c.lower()] or candidates
+    gross = next((c for c in amount_like if any(k in c for k in ("商品", "房费", "原价"))), "")
     if not gross:
-        gross = next((c for c in candidates
+        gross = next((c for c in amount_like
                       if not any(k in c.lower() for k in ("单价", "价格", "price"))), "")
-    if not gross and candidates:
-        gross = candidates[0]
+    if not gross and amount_like:
+        gross = amount_like[0]
     is_hotel = any(any(hint in name for hint in HOTEL_HINTS) for name in names)
     hotel_gross = next((c for c in names if "房费" in c), "")
 
@@ -655,10 +657,16 @@ def build_draft(db_path: Path, table: str) -> dict:
         # 含税/不含税并存：保留两个候选，默认选不含税（B2B 营收惯例），毛额进排除
         tax_pairs = [c for c in names if "不含税" in c and "金额" in c]
         tax_incl = [c for c in names if "含税" in c and "金额" in c and "不含税" not in c]
-        if revenue_basis == "gross" and tax_pairs and revenue in tax_incl:
-            revenue_basis = "net"
-            excluded_pool = sorted(set(excluded_pool + [revenue]))
-            revenue = tax_pairs[0]
+        if tax_pairs and tax_incl:
+            if revenue in tax_incl:
+                revenue_basis = "net"
+                excluded_pool = sorted(set(excluded_pool + [revenue]))
+                revenue = tax_pairs[0]
+            if revenue in tax_pairs:
+                # 默认不含税：含税金额与其单价都进排除（含税金额作为备选口径）
+                extra = tax_incl + [c for c in names
+                                    if "含税" in c and "单价" in c and c not in tax_incl]
+                excluded_pool = sorted(set(excluded_pool + extra))
             excluded_pool = [c for c in excluded_pool if c != revenue]
 
         if revenue_basis == "fallback" and revenue:
@@ -807,7 +815,11 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
     granularity = fields.get("granularity") or "order"
 
     tax_incl = [revenue] if ("含税" in revenue and "不含税" not in revenue) else []
+    if "不含税" in revenue:
+        tax_incl = [c for c in excluded if "含税" in c and "金额" in c and "不含税" not in c]
     tax_alt = [c for c in excluded if "不含税" in c and "金额" in c]
+    if "不含税" in revenue:
+        tax_alt = [revenue]
 
     if revenue:
         rules.append(f"销售额 / 营收 = SUM({revenue})。")
@@ -815,7 +827,7 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
             if col in tax_alt:
                 continue                      # 税基列不是"不计入"，另给规则
             rules.append(f"{col} 不计入销售额（不在营收口径内）。")
-    if tax_incl and tax_alt:
+    if tax_incl and tax_alt and tax_incl[0] != tax_alt[0]:
         rules.append(f"含税与不含税并存（{tax_incl[0]} / {tax_alt[0]}）：问题说「不含税」"
                      f"就用 {tax_alt[0]}，说「含税」就用 {tax_incl[0]}，未说明时默认不含税。")
     counted = included + separate          # 单列（如已退款）金额仍计入销售额，只是单独统计

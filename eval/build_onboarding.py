@@ -96,14 +96,16 @@ CASES: list[dict] = []
 
 
 def add(case_id: str, filename: str, sheets: list[tuple[str, list[list]]],
-        kind: str, fields: dict, questions: list[dict], note: str) -> None:
+        kind: str, fields: dict, questions: list[dict], note: str,
+        extra: dict | None = None) -> None:
     path = OUT / filename
     if kind == "xlsx":
         write_xlsx(path, sheets)
     else:
         write_csv(path, sheets[0][1])
     CASES.append({"id": case_id, "file": filename, "table": sheets[0][0],
-                  "fields": fields, "questions": questions, "note": note})
+                  "fields": fields, "questions": questions, "note": note,
+                  **(extra or {})})
 
 
 # T01 标题行 + 合计行
@@ -250,6 +252,26 @@ add("T11", "t11_date_formats.xlsx", [("销售", [
      {"q": "各门店的销售额分别是多少？", "expect": [["甲店", 1500], ["乙店", 2000]]}],
     "非标准日期（2026/1/2 等）")
 
+
+# T12 含税/不含税 + 套错模板（验证模板不会污染口径）
+_t12_rows = [
+    ["单据编号", "开票日期", "客户名称", "数量(件)", "含税单价(元)",
+     "不含税金额(元)", "税额(元)", "含税金额(元)", "订单状态"],
+    ["B1", "2026-01-05", "甲公司", 10, 100, 1000, 130, 1130, "已开票"],
+    ["B2", "2026-02-10", "乙公司", 5, 200, 1000, 130, 1130, "已开票"],
+    ["B3", "2026-03-15", "丙公司", 2, 300, 600, 78, 678, "已收款"],
+    ["B4", "2026-04-01", "丁公司", 3, 100, 300, 39, 339, "已退货"],
+    ["B5", "2026-05-01", "戊公司", 4, 100, 400, 52, 452, "已作废"],
+]
+add("T12", "t12_tax_template.xlsx", [("销售明细", _t12_rows)], "xlsx",
+    {"revenue_column": "含税金额(元)", "status_column": "订单状态",
+     "status_values": {"计入销售": ["已开票", "已收款"], "排除": ["已退货", "已作废"], "单列": []},
+     "time_field": "开票日期", "granularity": "item", "grain_key": "单据编号"},
+    [{"q": "2026 年上半年不含税销售额是多少？", "expect": [[2600]]},
+     {"q": "2026 年上半年含税销售额是多少？", "expect": [[2938]]}],
+    "含税/不含税 + 套错模板",
+    {"wrong_template": "跨境电商订单（标准）"})
+
 EXPECTED_COLUMNS = {
     "T01": ["订单日期", "门店", "金额"],
     "T02": ["订单号", "日期", "门店", "金额"],
@@ -262,6 +284,8 @@ EXPECTED_COLUMNS = {
     "T09": ["订单号", "日期", "金额"],
     "T10": ["订单号", "日期", "金额"],
     "T11": ["订单号", "销售日期", "门店", "实付金额", "订单状态"],
+    "T12": ["单据编号", "开票日期", "客户名称", "数量(件)", "含税单价(元)",
+            "不含税金额(元)", "税额(元)", "含税金额(元)", "订单状态"],
 }
 for case in CASES:
     case["columns"] = EXPECTED_COLUMNS[case["id"]]
