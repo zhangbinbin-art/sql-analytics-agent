@@ -47,6 +47,7 @@ class Config:
     use_rules: bool = True          # 关掉后不注入全局口径规则（消融用）
     trace: bool = True
     max_rounds: int = 2
+    max_seconds: float = 120.0     # 单题总耗时上限，防止重试把请求拖到十分钟
     max_rows: int = 100
     max_tokens: int = 4096
     timeout_s: float = 8.0
@@ -109,6 +110,7 @@ def load_config(mock: bool | None = None, db_path: str | None = None,
         mock=use_mock,
         clarify=os.environ.get("SQLAGENT_CLARIFY", "1") not in ("0", "false", "False"),
         max_rounds=max(0, int(os.environ.get("SQLAGENT_MAX_ROUNDS", "2"))),
+        max_seconds=float(os.environ.get("SQLAGENT_MAX_SECONDS", "120")),
         # 推理模型会先消耗大量 token 在 reasoning_content 上，512/1024 很容易被吃光导致 content 为空
         max_tokens=max(256, int(os.environ.get("SQLAGENT_MAX_TOKENS", "4096"))),
         price_in_per_m=float(os.environ.get("SQLAGENT_PRICE_IN", "2.0")),

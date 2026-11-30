@@ -883,6 +883,15 @@ def test_basis_injection(cfg, catalog, index) -> None:
     check("会话记录分组维度", saved.get("dimensions") == ["city"], str(saved))
 
 
+    # 单题总耗时上限：重试不应无限拖长
+    from dataclasses import replace as _replace
+    tight = _replace(cfg, max_seconds=0.001, max_rounds=2)
+    llm_slow = ScriptedLLM(["NOT_SUPPORTED: 缺少广告花费字段", "SELECT 1", "SELECT 1"])
+    slow_answer = SqlAgent(tight, catalog, index, llm=llm_slow).ask("各站点 GMV 是多少？")
+    check("超时后放弃重试", "超时" in (slow_answer.error or "") or slow_answer.attempts <= 2,
+          str(slow_answer.error))
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():

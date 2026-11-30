@@ -277,3 +277,24 @@ python eval/bird_adapter.py --dev-dir data/bird/dev_20240627 \
    单轮数字不能用来判断能力升降。
 
 复现：`python eval/build_onboarding.py && python eval/run_onboarding.py --repeat 3`
+
+## 十四、C18 严格模式实测：为什么只给「已确认」的库开
+
+C18 要求状态过滤写成 `IN (计入销售...)`，禁止 `NOT IN`。把它扩展到 ecom 基准（30/40 条
+golden 用的是 `status <> 'cancelled'`）后实测：
+
+| 指标 | 未开 C18 | 开 C18（ecom） |
+|---|---|---|
+| 执行准确率 | 100%（40/40） | 95%（38/40） |
+| 一次通过率 | 90% | **45%** |
+| P50 延迟 | 4.08s | **6.15s** |
+| 最慢单题 | — | **620s**（模型空响应 + 重试） |
+
+结论：
+
+1. `status <> 'cancelled'` 在「除 cancelled 外全是有效状态」时与 `IN (...)` **等价**，
+   强行改写只增加重试，不改变结果。
+2. 因此 C18 只在 `metadata.confirmed=true`（人工确认过口径）的库启用；
+   自建基准保持宽松，避免把等价写法判成错误。
+3. 顺带加了**单题总耗时上限**（`SQLAGENT_MAX_SECONDS`，默认 120s）：
+   重试超过上限直接放弃并返回明确错误，不再出现 620s 的挂起。

@@ -180,6 +180,15 @@ class SqlAgent:
 
             # attempt 1 = 首轮生成；之后每一轮都是带错误上下文的重试
             for attempt in range(1, self.cfg.max_rounds + 2):
+                # 单题总耗时上限：重试不该把一次请求拖到十分钟
+                if attempt > 1 and time.perf_counter() - started > self.cfg.max_seconds:
+                    answer.error = (
+                        f"处理超时：已用 {time.perf_counter() - started:.0f}s，"
+                        f"超过上限 {self.cfg.max_seconds:.0f}s，已放弃重试")
+                    if tracer:
+                        tracer.log("timeout", elapsed_s=round(time.perf_counter() - started, 1))
+                    return self._finish(answer, started)
+
                 answer.attempts = attempt
                 if tracer:
                     tracer.log("generate", attempt=attempt,
