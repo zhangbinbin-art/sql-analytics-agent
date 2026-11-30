@@ -161,6 +161,22 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
     if "退款率" in question and "金额" in question and "refund_amount" not in lowered:
         issues.append(CheckIssue("C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))
 
+    # ---- 6e. 退款率：分子分母必须同一时间口径（C19）----
+    if "退款率" in question or "退货率" in question:
+        preferred = (config.get("refund_rate_time_field") or "").lower()
+        refund_time = re.search(r"refund_at\s*(?:>=|<=|<|>)", lowered)
+        order_time = re.search(r"order_date\s*(?:>=|<=|<|>)", lowered)
+        if preferred == "order_date" and refund_time:
+            issues.append(CheckIssue(
+                "C19", "退款率要按订单归期：分子分母都用 order_date，"
+                       "不要拿 refund_at 去配 order_date（时间口径错位会让比率失真）。"))
+        elif preferred == "refund_at" and order_time:
+            issues.append(CheckIssue(
+                "C19", "退款率要按退款发生归期：分子分母都用 refund_at，不要用 order_date。"))
+        elif refund_time and order_time and not preferred:
+            issues.append(CheckIssue(
+                "C19", "退款率的分子分母必须同一时间口径：不能一个用 refund_at、一个用 order_date。"))
+
     # ---- 6c. 汇率：折算用订单上的冗余汇率，不要 join 汇率表重算 ----
     if (re.search(r"\bdim_fx_rate\b", lowered)
             and re.search(r"\b(fact_order|orders)\b", lowered)

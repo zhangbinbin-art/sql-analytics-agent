@@ -38,7 +38,8 @@
     "fulfillment_forbidden": [
       "delivery_days"
     ],
-    "fulfillment_expression": "julianday(delivered_at) - julianday(order_date)"
+    "fulfillment_expression": "julianday(delivered_at) - julianday(order_date)",
+    "refund_rate_time_field": "order_date"
   },
   "tables": {
     "dim_coupon": {

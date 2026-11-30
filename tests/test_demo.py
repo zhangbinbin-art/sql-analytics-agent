@@ -618,6 +618,23 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
     check("多表回显包含订单表", "fact_order." in join_text, join_text)
 
 
+    # C19：退款率分子分母时间口径必须一致
+    from sqlagent.consistency import check as check_consistency
+    mixed = ("WITH r AS (SELECT order_id FROM fact_refund WHERE refund_at >= '2026-01-01' "
+             "GROUP BY order_id), o AS (SELECT * FROM fact_order WHERE order_date >= '2026-01-01' "
+             "AND status <> 'cancelled') SELECT COUNT(DISTINCT r.order_id) * 100.0 / "
+             "COUNT(DISTINCT o.order_id) FROM o LEFT JOIN r ON r.order_id = o.order_id")
+    codes19 = [i.code for i in check_consistency(mixed, "各站点退款率是多少？", catalog)]
+    check("退款率混用时间口径被拦（C19）", "C19" in codes19, str(codes19))
+
+    cohort = ("SELECT s.site_name, 100.0 * COUNT(DISTINCT r.order_id) / COUNT(DISTINCT o.order_id) "
+              "FROM fact_order o JOIN dim_site s ON s.site_id = o.site_id "
+              "LEFT JOIN fact_refund r ON r.order_id = o.order_id "
+              "WHERE o.status <> 'cancelled' AND substr(o.order_date, 1, 4) = '2026' GROUP BY 1")
+    check("同源口径放行", "C19" not in [i.code for i in
+                                  check_consistency(cohort, "各站点退款率是多少？", catalog)])
+
+
 def test_cleaner(cfg, catalog, index) -> None:
     """上传预处理：表头探测、合计行、货币/百分比、合并单元格。"""
     print("\n14. 上传清洗")
