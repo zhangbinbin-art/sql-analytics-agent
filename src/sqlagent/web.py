@@ -346,6 +346,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if updates.get("revenue_column"):
             set_preference(source, "revenue_column", updates["revenue_column"])
+        if updates.get("excluded_revenue_columns") is not None:
+            set_preference(source, "excluded_revenue_columns",
+                           updates["excluded_revenue_columns"])
         if updates.get("status_values"):
             set_preference(source, "status_included", updates["status_values"].get("计入销售", []))
             set_preference(source, "status_excluded", updates["status_values"].get("排除", []))

@@ -1108,6 +1108,128 @@ def test_session_filters(cfg, catalog, index) -> None:
         conn.close()
 
 
+def test_api_handlers(cfg, catalog, index) -> None:
+    """口径相关接口：/api/prefer 与 /api/correct（不调模型，只验持久化与重建后的效果）。"""
+    print("\n25. 口径接口用例")
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from pathlib import Path as P
+
+    from sqlagent import web as web_mod
+    from sqlagent.config import load_config
+    from sqlagent.importer import import_file
+    from sqlagent.preferences import clear, get
+
+    src_file = P("eval/demo/multi_sheet_test.xlsx")
+    if not src_file.exists():
+        print("  [skip] 缺少多表样例文件")
+        return
+
+    name = "api_unit_src"
+    reg_p = P("datasources.json")
+    registry = json.loads(reg_p.read_text(encoding="utf-8"))
+    registry.pop(name, None)
+    reg_p.write_text(json.dumps(registry, ensure_ascii=False, indent=2), encoding="utf-8")
+    meta_path = P(f"data/imports/{name}-metadata.json")
+    meta_path.unlink(missing_ok=True)
+    import_file(src_file, source=name, dedupe=False)
+
+    before_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    table_name = next(iter(before_meta["tables"]))
+    before_revenue = before_meta["tables"][table_name].get("revenue_column")
+
+    old_agent = getattr(web_mod.Handler, "agent", None)
+    server = None
+    try:
+        mcfg = load_config(source=name)
+        web_mod.Handler.agent = web_mod._build_agent(mcfg)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), web_mod.Handler)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def post(path: str, payload: dict) -> tuple[int, dict]:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}", data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json; charset=utf-8"})
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                return exc.code, json.loads(exc.read().decode("utf-8"))
+
+        # 1) 切换营收列：偏好落盘、metadata 不动、重建后查询路径用新列、缓存关闭
+        status, body = post("/api/prefer", {"column": "商品金额"})
+        check("prefer 成功", status == 200 and body.get("ok"), str(body)[:80])
+        check("偏好写入 preferences.json", get(name).get("revenue_column") == "商品金额",
+              str(get(name)))
+        after_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        check("metadata 未被改动",
+              after_meta["tables"][table_name].get("revenue_column") == before_revenue,
+              after_meta["tables"][table_name].get("revenue_column"))
+        rebuilt = web_mod._build_agent(load_config(source=name))
+        check("重建后查询用新营收列",
+              rebuilt.catalog.tables[table_name].revenue_column == "商品金额",
+              rebuilt.catalog.tables[table_name].revenue_column)
+        check("有偏好时禁用缓存", rebuilt.cache is None)
+
+        # 2) 重复切换幂等
+        status2, body2 = post("/api/prefer", {"column": "商品金额"})
+        check("重复切换幂等", status2 == 200 and get(name).get("revenue_column") == "商品金额",
+              str(get(name)))
+
+        # 3) 非法请求：空列名应 400
+        status3, body3 = post("/api/prefer", {"column": ""})
+        check("空列名被拒", status3 == 400 and not body3.get("ok"), str(body3)[:80])
+
+        # 4) 一句话纠正：四类指令
+        _, b4 = post("/api/correct", {"text": "用商品金额"})
+        check("correction 换营收列", b4.get("ok") and get(name).get("revenue_column") == "商品金额",
+              str(b4.get("notes")))
+        _, b5 = post("/api/correct", {"text": "用实付金额"})
+        check("correction 换回实付", b5.get("ok") and get(name).get("revenue_column") == "实付金额",
+              str(b5.get("notes")))
+        _, b6 = post("/api/correct", {"text": "不含运费"})
+        check("correction 排除运费", b6.get("ok")
+              and "运费" in (get(name).get("excluded_revenue_columns") or []),
+              str(get(name).get("excluded_revenue_columns")))
+        _, b7 = post("/api/correct", {"text": "算上退款"})
+        check("correction 退款计入", b7.get("ok")
+              and "已退款" in (get(name).get("status_included") or []),
+              str(get(name).get("status_included")))
+
+        # 5) 非法指令：回退，不改偏好
+        snapshot = dict(get(name))
+        _, b8 = post("/api/correct", {"text": "今天天气怎么样"})
+        check("非法指令不硬猜", not b8.get("ok") and "没听懂" in (b8.get("error") or ""),
+              str(b8.get("error"))[:60])
+        check("非法指令不改偏好", get(name) == snapshot, str(get(name)))
+
+        # 6) 状态分组不退回旧默认
+        rebuilt2 = web_mod._build_agent(load_config(source=name))
+        included = rebuilt2.catalog.tables[table_name].status_included
+        check("状态分组含退款", "已退款" in included, str(included))
+        check("状态分组未退回只剩排除项", "已取消" not in included, str(included))
+
+        # 7) 纠正不影响其它表的声明
+        final_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        other = [n for n in final_meta["tables"] if n != table_name]
+        check("其它表声明仍在",
+              all(final_meta["tables"][n].get("status_field") for n in other), str(other))
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+        web_mod.Handler.agent = old_agent
+        clear(name)
+        cleanup_reg = json.loads(reg_p.read_text(encoding="utf-8"))
+        cleanup_reg.pop(name, None)
+        reg_p.write_text(json.dumps(cleanup_reg, ensure_ascii=False, indent=2), encoding="utf-8")
+        meta_path.unlink(missing_ok=True)
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -1144,6 +1266,7 @@ def main() -> int:
     test_preferences(cfg, catalog, index)
     test_multi_sheet(cfg, catalog, index)
     test_session_filters(cfg, catalog, index)
+    test_api_handlers(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

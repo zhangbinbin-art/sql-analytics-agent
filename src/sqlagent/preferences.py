@@ -50,10 +50,11 @@ def apply_to_catalog(catalog, source: str):
     if not pref:
         return catalog
     revenue = pref.get("revenue_column")
+    excluded_cols = pref.get("excluded_revenue_columns")
     included = pref.get("status_included")
     excluded = pref.get("status_excluded")
     time_field = pref.get("time_field")
-    if not any((revenue, included, excluded, time_field)):
+    if not any((revenue, excluded_cols, included, excluded, time_field)):
         return catalog
 
     tables = {}
@@ -68,6 +69,8 @@ def apply_to_catalog(catalog, source: str):
             changes["excluded_revenue_columns"] = tuple(extra)
         if time_field:
             changes["time_field"] = time_field
+        if excluded_cols is not None:
+            changes["excluded_revenue_columns"] = tuple(excluded_cols)
         if included is not None or excluded is not None:
             values = dict(table.status_values) if table.status_values else {}
             if included is not None:
