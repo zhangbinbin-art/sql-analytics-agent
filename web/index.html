@@ -473,7 +473,8 @@ function render(data){
         if (out3.answer) render(out3.answer);
         refreshMeta();
       } else {
-        $("fix-msg").textContent = out3.error || "没听懂";
+        $("fix-msg").textContent = (out3.error || "没听懂") + "（已打开口径卡片，可直接改）";
+        showDraft(src);
       }
     };
     $("fix-text").addEventListener("keydown", e => { if (e.key === "Enter") fixGo.click(); });
@@ -759,6 +760,8 @@ if (initial) { $("q").value = initial; ask(); }
         <select id="cf-revenue">${amountOpts}</select>
         <span class="confirm-hint">${d.manual_mode ? "未识别出金额列，请从全部数值列里手动绑定"
           : (d.ambiguous_revenue ? "⚠ 检测到毛额与实付并存，请确认用哪一列" : "销售额/收入用它；运费、优惠、实付等勾在下面")}</span></div>
+      ${d.revenue_evidence ? `<div class="confirm-row"><label>数据证据</label>
+        <span class="confirm-hint">${esc(d.revenue_evidence)}</span></div>` : ""}
       <div class="confirm-row"><label>不计入营收</label>${exclBoxes || "<span class=confirm-hint>无</span>"}</div>
       ${d.status_column ? `
       <div class="confirm-row"><label>状态列</label>
