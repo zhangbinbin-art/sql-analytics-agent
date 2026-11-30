@@ -40,8 +40,9 @@ def describe_basis(sql: str | None, catalog: Catalog, question: str = "") -> str
 
         # 状态口径
         if table.status_field and table.status_field.lower() in low:
-            used = [v for v in (*table.status_included, *table.excluded_status)
-                    if v.lower() in low]
+            # 单列（如已退款）金额也计入销售额，回显要带上
+            counted = (*table.status_included, *table.status_of("单列"))
+            used = [v for v in (*counted, *table.excluded_status) if v.lower() in low]
             if used:
                 pieces.append(f"{prefix}状态={'/'.join(used)}")
             else:

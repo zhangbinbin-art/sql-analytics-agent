@@ -406,6 +406,7 @@ def test_basis(cfg, catalog, index) -> None:
     check("回显营收列", "营收列=房费" in text, text)
     check("回显排除列", "服务费" in text and "优惠金额" in text, text)
     check("回显状态", "状态=已入住" in text, text)
+    check("回显排除列", "服务费" in text, text)
     check("回显归期与区间", "归期=入住日期" in text and "2026-01-01 ~ 2027-01-01" in text, text)
 
     # 换状态过滤，回显必须跟着变
@@ -859,6 +860,27 @@ def test_basis_injection(cfg, catalog, index) -> None:
             leftover.unlink()
         except OSError:
             pass
+
+
+    # 会话上下文写入（流式与普通路径共用同一个 helper）
+    from types import SimpleNamespace
+    from sqlagent.session import get as _get
+    from sqlagent.web import Handler
+
+    _cat = catalog
+
+    class _FakeAgent:
+        cfg = SimpleNamespace(source="unit")
+        catalog = _cat
+
+    handler = Handler.__new__(Handler)
+    handler.agent = _FakeAgent()
+    answer = SimpleNamespace(sql="SELECT 1 FROM t WHERE d >= '2026-01-01' AND d < '2026-07-01' GROUP BY city")
+    handler._remember_session("unit-stream-session", "各城市 GMV", answer)
+    saved = _get("unit-stream-session")
+    check("流式路径也写会话上下文", saved.get("source") == "unit", str(saved))
+    check("会话记录时间范围", "2026-01-01" in (saved.get("time_range") or ""), str(saved))
+    check("会话记录分组维度", saved.get("dimensions") == ["city"], str(saved))
 
 
 def main() -> int:

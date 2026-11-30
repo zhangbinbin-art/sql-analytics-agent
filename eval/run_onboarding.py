@@ -171,6 +171,19 @@ def main() -> int:
     if backup.exists():
         shutil.copy2(backup, dict_path)
         backup.unlink()
+
+    # 清理评测产生的临时数据源，避免污染注册表
+    import json as _json
+    registry_path = ROOT / "datasources.json"
+    registry = _json.loads(registry_path.read_text(encoding="utf-8"))
+    removed = [key for key in registry if key.startswith("onboard_")]
+    for key in removed:
+        registry.pop(key)
+    if removed:
+        registry_path.write_text(_json.dumps(registry, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+        for cache in (ROOT / "data" / ".cache").glob("onboard_*.json"):
+            cache.unlink()
     print("（词典已从干净状态开始，评测后恢复）")
     print(f"报告：{out}")
     return 0

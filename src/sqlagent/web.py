@@ -244,9 +244,23 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "source": source, "trace_id": trace_id,
                          "changed": changed, "rules": result["rules"]})
 
+    def _remember_session(self, session_id: str, question: str, answer) -> None:
+        """把这一轮的轻量上下文写回会话（普通与流式两条路径共用）。"""
+        if not session_id:
+            return
+        import datetime
+        from .session import extract_from_sql, save
+        context = {"source": self.agent.cfg.source, "question": question,
+                   "updated_at": datetime.datetime.now().isoformat(timespec="seconds")}
+        metrics = [m.name for m in self.agent.catalog.match_metrics(question)]
+        if metrics:
+            context["metric"] = metrics[0]
+        context.update(extract_from_sql(answer.sql))
+        save(session_id, context)
+
     def _ask_with_context(self, question: str, history: list, session_id: str) -> dict:
         """带上会话上下文提问，答完把轻量上下文写回去。"""
-        from .session import context_hint, extract_from_sql, get, save
+        from .session import context_hint, get
 
         previous = get(session_id) if session_id else {}
         hint = context_hint(previous, question) if previous else ""
@@ -254,14 +268,7 @@ class Handler(BaseHTTPRequestHandler):
         answer = self.agent.ask(prompt_question, history)
         answer.question = question                      # 对外仍显示用户原问题
 
-        if session_id:
-            context = {"source": self.agent.cfg.source, "question": question,
-                       "updated_at": __import__("datetime").datetime.now().isoformat(timespec="seconds")}
-            metrics = [m.name for m in self.agent.catalog.match_metrics(question)]
-            if metrics:
-                context["metric"] = metrics[0]
-            context.update(extract_from_sql(answer.sql))
-            save(session_id, context)
+        self._remember_session(session_id, question, answer)
         return _payload(answer)
 
     def _switch(self) -> None:
@@ -367,10 +374,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        from .session import context_hint, get
+        previous = get(session_id) if session_id else {}
+        hint = context_hint(previous, question) if previous else ""
+        prompt_question = f"{question}\n（上下文提示：{hint}）" if hint else question
+
         try:
-            for event in self.agent.stream(question, history):
+            for event in self.agent.stream(prompt_question, history):
                 if event.get("type") == "done":
-                    event = {"type": "done", "payload": _payload(event["answer"])}
+                    answer = event["answer"]
+                    answer.question = question
+                    self._remember_session(session_id, question, answer)
+                    event = {"type": "done", "payload": _payload(answer)}
                 chunk = json.dumps(event, ensure_ascii=False, default=str)
                 self.wfile.write(f"data: {chunk}\n\n".encode("utf-8"))
                 self.wfile.flush()
