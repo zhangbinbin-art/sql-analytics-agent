@@ -767,6 +767,24 @@ def build_draft(db_path: Path, table: str) -> dict:
         # 最终一致性：营收列绝不能出现在排除列表（无论走哪条推断分支）
         excluded_pool = [c for c in excluded_pool if c != revenue]
 
+        # 多口径提示（不强制清空营收列，避免误伤有明确净额口径的表）
+        conflict = ""
+        money_candidates = _revenue_alternatives(names, numeric, total)
+        strong = [a for a in money_candidates
+                  if a.get("kind") in ("毛额", "净额")
+                  and not any(k in a["name"] for k in ("单价", "价格", "price"))]
+        if len(strong) >= 2:
+            conflict = ("检测到多个金额口径（" + " / ".join(a["name"] for a in strong[:3])
+                        + "），已在结果中并列展示，可在卡片或结果页切换")
+
+        unknown_status = [v for v in status_map["计入销售"] + status_map["排除"]
+                          if v not in ("已完成", "已支付", "已发货", "已签收", "已入住",
+                                       "已成交", "已核销", "已履约", "已开票", "已收款")]
+        if unknown_status:
+            status_note = f"未识别的状态：{'、'.join(unknown_status[:5])}，已默认计入销售，请确认"
+        else:
+            status_note = ""
+
         evidence = (net_evidence(conn, table,
                                  [{"name": n, "type": tp} for n, tp in info], revenue)
                     if revenue_basis == "net" and revenue else "")
@@ -792,6 +810,10 @@ def build_draft(db_path: Path, table: str) -> dict:
             "revenue_evidence": evidence,
             "identity_note": identity_note,
             "ambiguous_revenue": bool(paid and gross and paid != gross),
+            "low_confidence": bool(conflict),
+            "confidence_note": conflict,
+            "status_note": status_note,
+            "revenue_conflict": money_candidates,
             "manual_mode": not amounts,
             "fallback": fallback_reason,
             "granularity": granularity,

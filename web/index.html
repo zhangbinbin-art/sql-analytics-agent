@@ -771,6 +771,11 @@ if (initial) { $("q").value = initial; ask(); }
         <select id="cf-revenue">${amountOpts}</select>
         <span class="confirm-hint">${d.manual_mode ? "未识别出金额列，请从全部数值列里手动绑定"
           : (d.ambiguous_revenue ? "⚠ 检测到毛额与实付并存，请确认用哪一列" : "销售额/收入用它；运费、优惠、实付等勾在下面")}</span></div>
+      ${d.confidence_note ? `<div class="confirm-row"><label></label>
+        <span class="confirm-hint" style="color:#ffb020">⚠ ${esc(d.confidence_note)}</span></div>` : ""}
+      ${d.status_note ? `<div class="confirm-row"><label></label>
+        <span class="confirm-hint" style="color:#ffb020">⚠ ${esc(d.status_note)}</span></div>` : ""}
+      <div style="display:none">
       ${d.revenue_evidence ? `<div class="confirm-row"><label>数据证据</label>
         <span class="confirm-hint">${esc(d.revenue_evidence)}</span></div>`
         : (d.identity_note ? `<div class="confirm-row"><label>数据证据</label>
