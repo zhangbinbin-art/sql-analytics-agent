@@ -783,7 +783,9 @@ if (initial) { $("q").value = initial; ask(); }
       <div class="confirm-row"><label>计入销售</label>
         <input type="text" id="cf-include" value="${esc((st["计入销售"] || []).join(", "))}">
         <label>排除</label><input type="text" id="cf-exclude" value="${esc((st["排除"] || []).join(", "))}">
-        <label>单列</label><input type="text" id="cf-separate" value="${esc((st["单列"] || []).join(", "))}"></div>` : ""}
+        <label>单列</label><input type="text" id="cf-separate" value="${esc((st["单列"] || []).join(", "))}"></div>
+      <div class="confirm-row"><label></label>
+        <span class="confirm-hint">「单列」的金额仍计入销售额（如已退款，用于单独统计退款率）；要从销售额里扣除就把它挪到「排除」</span></div>` : ""}
       <div class="confirm-row"><label>归期字段</label>
         <select id="cf-time">${timeOpts}</select>
         <span class="confirm-hint">收入按哪个日期归属；时间范围左闭右开</span></div>
