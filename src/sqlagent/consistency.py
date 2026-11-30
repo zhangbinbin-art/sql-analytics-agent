@@ -61,7 +61,9 @@ def check(sql: str, question: str, catalog: Catalog,
 
     for tb in tables:
         # C13：明细粒度表统计订单数，禁止 COUNT(*)
-        if tb.granularity == "item" and tb.grain_key and metric_q:
+        # 问「多少条明细/多少行」时 COUNT(*) 才是对的，不要强制去重
+        row_q = bool(re.search(r"(多少条|多少行|条数|明细数|记录数)", question))
+        if tb.granularity == "item" and tb.grain_key and metric_q and not row_q:
             if re.search(r"count\s*\(\s*\*\s*\)", lowered):
                 grain = tb.grain_key.lower()
                 if not re.search(rf"count\s*\(\s*distinct\s+{re.escape(grain)}\b", lowered):
@@ -131,7 +133,10 @@ def check(sql: str, question: str, catalog: Catalog,
             "否则一单多行会把金额重复累加。"))
 
     # ---- 6a. 已确认口径的硬校验（C17/C18）----
-    if getattr(catalog, "confirmed", False) and sales:
+    # 计数/条数类问题不是营收聚合；显式问排除状态（如「已退货的金额」）也不按营收口径卡
+    count_q = bool(re.search(r"(多少条|多少单|多少笔|几条|条数|明细数|行数)", question))
+    asks_excluded = any(v in question for tb in tables for v in tb.excluded_status)
+    if getattr(catalog, "confirmed", False) and sales and not count_q and not asks_excluded:
         for tb in tables:
             if not tb.revenue_column:
                 continue
