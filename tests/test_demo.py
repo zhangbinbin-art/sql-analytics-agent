@@ -635,6 +635,20 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
                                   check_consistency(cohort, "各站点退款率是多少？", catalog)])
 
 
+    # C20：退款率不能只统计单一状态（分母被缩小）
+    from sqlagent.consistency import check as _check
+    ref_cat = __import__("sqlagent.schema", fromlist=["load_catalog"]).load_catalog(
+        "data/imports/母婴连锁_2026上半年_销售明细_可上传-metadata.json")
+    narrow = ("SELECT COUNT(DISTINCT CASE WHEN 订单状态='已退款' THEN 单据编号 END) * 100.0 / "
+              "COUNT(DISTINCT 单据编号) FROM 销售明细 WHERE 订单状态 = '已完成'")
+    check("退款率只统计已完成被拦（C20）",
+          any(i.code == "C20" for i in _check(narrow, "退款率是多少？（按订单数计）", ref_cat)))
+    wide = ("SELECT COUNT(DISTINCT CASE WHEN 订单状态='已退款' THEN 单据编号 END) * 100.0 / "
+            "COUNT(DISTINCT 单据编号) FROM 销售明细 WHERE 订单状态 IN ('已完成','已退款')")
+    check("退款率 IN 写法放行",
+          not any(i.code == "C20" for i in _check(wide, "退款率是多少？（按订单数计）", ref_cat)))
+
+
 def test_cleaner(cfg, catalog, index) -> None:
     """上传预处理：表头探测、合计行、货币/百分比、合并单元格。"""
     print("\n14. 上传清洗")

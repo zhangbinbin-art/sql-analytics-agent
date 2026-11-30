@@ -34,5 +34,10 @@
     "label": "电商销售_2026Q4_脏数据版",
     "db": "data/imports/电商销售_2026Q4_脏数据版.db",
     "metadata": "data/imports/电商销售_2026Q4_脏数据版-metadata.json"
+  },
+  "母婴连锁_2026上半年_销售明细_可上传": {
+    "label": "母婴连锁_2026上半年_销售明细_可上传",
+    "db": "data/imports/母婴连锁_2026上半年_销售明细_可上传.db",
+    "metadata": "data/imports/母婴连锁_2026上半年_销售明细_可上传-metadata.json"
   }
 }

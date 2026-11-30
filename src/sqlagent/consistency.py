@@ -52,7 +52,8 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
     # ---- 表级声明（P0-1）：粒度、状态、归期、营收列 ----
     tables = [tb for name, tb in catalog.tables.items() if name.lower() in lowered]
     metric_q = sales or any(k in question for k in (
-        "订单数", "单量", "销量", "件数", "间夜", "占比", "客单价", "平均", "预订数"))
+        "订单数", "单量", "销量", "件数", "间夜", "占比", "客单价", "平均", "预订数",
+        "率", "比例"))
     status_breakdown = ("状态" in question and any(k in question for k in ("各", "分布", "分别", "拆分")))
     table_has_status = any(tb.status_field for tb in tables)
     table_has_revenue = any(tb.revenue_column for tb in tables)
@@ -160,6 +161,23 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
     # ---- 6. 退款率按金额口径时，分子必须是退款金额 ----
     if "退款率" in question and "金额" in question and "refund_amount" not in lowered:
         issues.append(CheckIssue("C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))
+
+    # ---- 6f. 退款率：分母必须含全部有效订单，不能只统计某一种状态（C20）----
+    if "退款率" in question or "退款订单数" in question:
+        for tb in tables:
+            if not tb.status_field:
+                continue
+            field = re.escape(tb.status_field)
+            # 只看 FROM 之后的过滤条件，避免把 SELECT 里的 CASE WHEN 当成过滤
+            tail = sql[sql.lower().find(" from "):] if " from " in sql.lower() else sql
+            eq_values = re.findall(rf"{field}\s*=\s*'([^']+)'", tail)
+            counted = {v for v in (*tb.status_included, *tb.status_of("单列"))}
+            # 只统计了某一种"非退款"状态 → 分母被缩小，退款率必然失真
+            if eq_values and len(set(eq_values)) == 1 and eq_values[0] not in tb.status_of("单列"):
+                issues.append(CheckIssue(
+                    "C20", f"退款率的分母应包含全部有效订单（{'、'.join(sorted(counted)) or '全部'}），"
+                           f"不能只统计「{eq_values[0]}」。"))
+            break
 
     # ---- 6e. 退款率：分子分母必须同一时间口径（C19）----
     if "退款率" in question or "退货率" in question:
