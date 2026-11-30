@@ -100,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, b"missing web/index.html", "text/plain; charset=utf-8")
                 return
             self._send(200, INDEX_PATH.read_bytes(), "text/html; charset=utf-8")
+        elif self.path.startswith("/api/cases"):
+            from .cases import stats
+            self._json(200, {"ok": True, **stats()})
         elif self.path.startswith("/api/settings"):
             self._get_settings()
         elif self.path.startswith("/api/models"):
@@ -289,6 +292,29 @@ class Handler(BaseHTTPRequestHandler):
                          "changed": changed, "rules": result["rules"],
                          "dropped": result.get("dropped", [])})
 
+
+
+    def _feedback(self) -> None:
+        """用户点「对/不对」：把确认过的问答存成案例，供后续相似问题参考。"""
+        from .cases import record, schema_hash, stats
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        question = str(payload.get("question") or "").strip()
+        sql = str(payload.get("sql") or "").strip()
+        good = bool(payload.get("ok"))
+        if not question:
+            self._json(400, {"ok": False, "error": "缺少 question"})
+            return
+        if good and sql:
+            record(self.agent.cfg.source, schema_hash(self.agent.catalog), question, sql,
+                   verified=True)
+        self._json(200, {"ok": True, "stats": stats(),
+                         "message": "已记入案例库，下次相似问题会参考这条" if good
+                                    else "已标记，下次不会参考这条"})
 
     # ---------------- 模型设置 ----------------
     def _settings_path(self):
@@ -644,6 +670,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/settings":
             self._save_settings()
+            return
+        if self.path == "/api/feedback":
+            self._feedback()
             return
         if self.path == "/api/reset":
             self._reset_draft()

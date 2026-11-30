@@ -665,11 +665,37 @@ function render(data){
       <ul class="advice">${items}</ul></div>`;
   }
 
+  // 反馈闭环：这条答案对不对
+  if (data.sql) {
+    html += `<div class="card"><h2><span class="idx">✓</span>这条答案对吗？</h2>
+      <div class="basis-line" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span style="color:var(--muted);font-size:13px">点一下帮它记住，下次相似问题会参考</span>
+        <button class="fb-ok" data-q="${esc(data.question || "")}" data-s="${esc(data.sql)}"
+          style="height:30px;padding:0 14px;background:#e8f5ee !important;color:#0f7b4f !important;border:1px solid #c6ebd8 !important;border-radius:8px !important;font-size:13px;box-shadow:none !important">✓ 对</button>
+        <button class="fb-no" data-q="${esc(data.question || "")}" data-s="${esc(data.sql)}"
+          style="height:30px;padding:0 14px;background:#fdecec !important;color:#b42318 !important;border:1px solid #f7cfcf !important;border-radius:8px !important;font-size:13px;box-shadow:none !important">✗ 不对</button>
+        <span class="fb-msg" style="color:var(--muted);font-size:12.5px"></span>
+      </div></div>`;
+  }
+
   // 口径自检
   html += renderChecks(data.checks);
   out.innerHTML = html || `<div class="card empty-note">没有结果</div>`;
 
   const src = $("source") && $("source").value;
+  document.querySelectorAll(".fb-ok,.fb-no").forEach(btn => {
+    btn.onclick = async () => {
+      const good = btn.classList.contains("fb-ok");
+      const resp = await fetch("/api/feedback", {
+        method: "POST",
+        headers: {"Content-Type": "application/json; charset=utf-8"},
+        body: JSON.stringify({question: btn.dataset.q, sql: btn.dataset.s, ok: good}),
+      });
+      const out = await resp.json();
+      const msg = btn.parentElement.querySelector(".fb-msg");
+      if (msg) msg.textContent = out.message || (out.ok ? "已记录" : "记录失败");
+    };
+  });
   document.querySelectorAll(".use-alt").forEach(btn => {
     btn.onclick = async () => {
       const resp = await fetch("/api/prefer", {

@@ -141,11 +141,19 @@ class SqlAgent:
         merged_filters = merge_filters(session_filters, current_filters)
         answer.filters = merged_filters
         filter_sig = describe(merged_filters)
+        # 案例记忆：提前取，既参与缓存键，也拼进提示词
+        case_block = ""
+        try:
+            from .cases import few_shot_block, schema_hash
+            case_block = few_shot_block(question, schema_hash(self.catalog))
+        except Exception:
+            case_block = ""
+        case_sig = f"cases:{hash(case_block) & 0xFFFF}" if case_block else "cases:0"
         # 口径指纹：营收列/状态集合/归期 + 筛选条件，口径变了就不命中旧 SQL
         _meta_sig = "|".join(
             f"{tb.name}:{tb.revenue_column}:{','.join(tb.status_included)}:{tb.time_field}"
             for tb in self.catalog.tables.values())
-        cache_key = f"{question}||{filter_sig}||{_meta_sig}"
+        cache_key = f"{question}||{filter_sig}||{_meta_sig}||{case_sig}"
         filter_line = ""
         if merged_filters["dimensions"] or merged_filters["time"]:
             filter_line = ("\n【会话筛选条件（必须体现在 WHERE 里，不能用上一轮的值代替）】"
@@ -221,6 +229,8 @@ class SqlAgent:
                                        tables=tables,
                                        include_rules=self.cfg.use_rules,
                                        history=history)
+            if case_block:
+                prompt = prompt + "\n\n" + case_block
             if filter_line:
                 prompt = prompt + filter_line
             sql = ""
