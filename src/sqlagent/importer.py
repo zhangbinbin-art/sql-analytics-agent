@@ -281,6 +281,31 @@ def _numeric_columns(conn, table: str, columns: list[dict]) -> list[str]:
     return [c["name"] for c in columns if c["type"] in ("INTEGER", "REAL")]
 
 
+def _choose_revenue(names: list[str], numeric: list[str], total):
+    """营收列选择的唯一入口：导入(infer_rules)与确认卡片(build_draft)共用。
+
+    优先级：酒店类取房费（毛额）> 有实付取实付（净额）> 毛额 > 单数值列兜底。
+    返回 (revenue_column, basis, 需要额外排除的列)。
+    """
+    paid = next((c for c in names if any(k in c.lower() for k in PAID_WORDS)), "")
+    gross = next((c for c in numeric
+                  if any(w in c.lower() for w in MONEY_WORDS)
+                  and not any(w in c.lower() for w in MONEY_EXCLUDE)
+                  and not any(w in c.lower() for w in ("实付", "paid"))), "")
+    is_hotel = any(any(hint in name for hint in HOTEL_HINTS) for name in names)
+    hotel_gross = next((c for c in names if "房费" in c), "")
+
+    if is_hotel and hotel_gross:
+        return hotel_gross, "gross_hotel", [paid] if paid and paid != hotel_gross else []
+    if paid:
+        return paid, "net", [gross] if gross and gross != paid else []
+    if gross:
+        return gross, "gross", []
+    if len(numeric) == 1:
+        return numeric[0], "fallback", []
+    return "", "", []
+
+
 def infer_rules(conn, table: str, columns: list[dict]):
     """根据列名和取值推断默认口径；返回 (rules, checks, metrics)。
 
@@ -311,18 +336,18 @@ def infer_rules(conn, table: str, columns: list[dict]):
         status_filter = f"{status_col} NOT IN ({quoted})"
         rules.append(f"销售类统计排除状态为 {quoted} 的记录（自动推断，可修改）。")
 
-    # --- 金额列：排除干扰列后，取总额最大的 ---
+    # --- 金额列：与确认卡片共用同一套优先级 ---
     numeric = _numeric_columns(conn, table, columns)
-    candidates = [c for c in numeric
-                  if any(w in c.lower() for w in MONEY_WORDS)
-                  and not any(w in c.lower() for w in MONEY_EXCLUDE)]
-    totals = {}
-    for col in candidates:
+
+    def _total(col: str):
         try:
-            totals[col] = conn.execute(f'SELECT COALESCE(SUM("{col}"), 0) FROM "{table}"').fetchone()[0] or 0
+            return conn.execute(f'SELECT COALESCE(SUM("{col}"), 0) FROM "{table}"').fetchone()[0] or 0
         except sqlite3.Error:
-            totals[col] = 0
-    base_amount = max(totals, key=totals.get) if totals else (candidates[0] if candidates else None)
+            return 0
+
+    base_amount, _basis, _extra = _choose_revenue(names, numeric, _total)
+    if not base_amount:
+        base_amount = None
 
     shipping = next((c for c in names if any(k in c.lower() for k in SHIP_WORDS)), None)
     discount = next((c for c in names if any(k in c.lower() for k in DISCOUNT_WORDS)), None)
@@ -332,7 +357,7 @@ def infer_rules(conn, table: str, columns: list[dict]):
     id_col = _pick(names, ID_HINTS) or _pick(names, ID_EXTRA)
 
     if base_amount:
-        rules.append(f"销售额 / 收入 = SUM({base_amount})（自动推断：金额类列里总额最大的一列）。")
+        rules.append(f"销售额 / 收入 = SUM({base_amount})（自动推断，可在确认卡片里修改）。")
         for other in [paid, shipping, discount, service]:
             if other and other != base_amount:
                 reason = ("含运费/优惠/税，口径不同" if other == paid
@@ -466,6 +491,7 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
     rules: list[str] = []
     checks: dict = {}
     metrics: list[dict] = []
+    declarations: dict = {}
     if tables_meta:
         probe = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
         try:
@@ -473,13 +499,27 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
                                                  tables_meta[0]["columns"])
         finally:
             probe.close()
+        # 把草稿口径同时写成表级声明，导入后口径回显/自检就有依据
+        draft = build_draft(db_path, tables_meta[0]["name"])
+        declarations = {
+            "granularity": draft["granularity"],
+            "grain_key": draft["grain_key"],
+            "status_field": draft["status_column"],
+            "status_values": draft["status_values"],
+            "time_field": draft["time_field"],
+            "revenue_column": draft["revenue_column"],
+            "excluded_revenue_columns": draft["excluded_revenue_columns"],
+        }
 
     payload = {
         "database": title or path.stem,
         "rules": rules,
         "checks": checks,
-        "tables": {t["name"]: {k: v for k, v in t.items() if k != "rows"}
-                   for t in tables_meta},
+        "tables": {
+            t["name"]: {**{k: v for k, v in t.items() if k != "rows"},
+                        **(declarations if t["name"] == tables_meta[0]["name"] else {})}
+            for t in tables_meta
+        },
         "metrics": metrics,
         "few_shots": [],
         "source_file_hash": file_hash,
@@ -562,34 +602,15 @@ def build_draft(db_path: Path, table: str) -> dict:
         #   1) 实付/支付/净额 → 首选
         #   2) 房费/商品金额等毛额 → 只有在没有净额列时才用
         #   3) 全表只有一个数值列 → 兜底
-        revenue_basis = ""
-        is_hotel = any(any(hint in name for hint in HOTEL_HINTS) for name in names)
-        hotel_gross = next((c for c in names if "房费" in c), "")
-        if is_hotel and hotel_gross:
-            # 酒店类：房费是营收，实付=房费+服务费−优惠，不能当营收
-            revenue = hotel_gross
-            revenue_basis = "gross_hotel"
-            if paid and paid != hotel_gross:
-                excluded_pool = sorted(set(excluded_pool + [paid]))
-        elif paid:
-            revenue = paid
-            revenue_basis = "net"
-            if gross and gross != paid:
-                excluded_pool = sorted(set(excluded_pool + [gross]))
-        elif has_fee and gross:
-            revenue = gross
-            revenue_basis = "gross"
-        elif gross:
-            revenue = gross
-            revenue_basis = "gross"
+        # 与导入路径共用同一套优先级（酒店→房费；有实付→实付；否则毛额；单列兜底）
+        revenue, revenue_basis, _extra_excluded = _choose_revenue(names, numeric, total)
+        if _extra_excluded:
+            excluded_pool = sorted(set(excluded_pool + _extra_excluded))
         excluded_pool = [c for c in excluded_pool if c != revenue]
 
-        if len(numeric) == 1 and not revenue:
-            # 兜底：整张表只有一个数值列，那它就是度量（列名毫无语义时的最后手段）
-            revenue = numeric[0]
-            amounts = [{"name": numeric[0], "total": round(float(total(numeric[0])), 2)}]
+        if revenue_basis == "fallback" and revenue:
+            amounts = [{"name": revenue, "total": round(float(total(revenue)), 2)}]
             fallback_reason = "single_numeric"
-            revenue_basis = "fallback"
 
 
         quantities = [c for c in numeric if any(w in c.lower() for w in QUANTITY_HINTS)]
