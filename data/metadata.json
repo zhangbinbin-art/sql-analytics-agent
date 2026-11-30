@@ -20,7 +20,8 @@
     "cancelled 一律排除；shipped / delivered 计入销售。",
     "退款金额、退款订单数按「退款时间 refund_at」归期；退款率必须分子分母同源——分母是同期下单的有效订单数（按 order_date，排除 cancelled），分子是这批订单里发生过退款的订单数，不能拿 refund_at 的退款单去配 order_date 的订单。",
     "退款类指标按「退款时间 refund_at」归期，不按下单时间 order_date；退款金额用 refund_amount。",
-    "计算退款率时若用 LEFT JOIN 关联 fact_refund，退款时间条件必须写在 ON 里，不能写进 WHERE（写进 WHERE 会退化成内连接，把未退款订单过滤掉，分母变小）。"
+    "计算退款率时若用 LEFT JOIN 关联 fact_refund，退款时间条件必须写在 ON 里，不能写进 WHERE（写进 WHERE 会退化成内连接，把未退款订单过滤掉，分母变小）。",
+    "首单/复购的类型名称统一输出为「首单」「复购」，不要写成「复购订单」「首次订单」等变体。"
   ],
   "checks": {
     "sales_amount_column": "order_amount",

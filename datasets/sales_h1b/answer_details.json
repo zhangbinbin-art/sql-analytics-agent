@@ -46,7 +46,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "线下门店, 31423.3, 54 / 天猫, 30615.7, 54 / 抖音, 27781.0, 53 / 小程序, 23499.0, 48",
-    "sql": "SELECT 渠道, ROUND(SUM(实付金额), 2) AS 销售额, COUNT(DISTINCT 订单号) AS 订单数\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 渠道\nORDER BY 销售额 DESC, 渠道 ASC",
+    "sql": "SELECT\n    渠道,\n    ROUND(SUM(实付金额), 2) AS 销售额,\n    COUNT(DISTINCT 订单号) AS 订单数\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 渠道\nORDER BY 销售额 DESC, 渠道 ASC",
     "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
     "tag": ""
   },
@@ -63,7 +63,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "2026-01, 31276.25 / 2026-02, 16954.65 / 2026-03, 15742.25 / 2026-04, 17855.05 / 2026-05, 17493.75 / 2026-06, 13997.05",
-    "sql": "SELECT\n    substr(下单日期, 1, 7) AS 月份,\n    ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'\nGROUP BY substr(下单日期, 1, 7)\nORDER BY 月份",
+    "sql": "SELECT substr(下单日期, 1, 7) AS 月份,\n       ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'\nGROUP BY 月份\nORDER BY 月份",
     "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；归期=下单日期（2026-01-01 ~ 2026-07-01，左闭右开）",
     "tag": ""
   },
@@ -80,8 +80,8 @@
     "ok": true,
     "reason": "一致",
     "actual": "542.2",
-    "sql": "SELECT ROUND(SUM(实付金额) * 1.0 / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE 状态 <> '已取消'",
-    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
+    "sql": "SELECT ROUND(SUM(实付金额) * 1.0 / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；归期=下单日期（2026-01-01 ~ 2026-07-01，左闭右开）；订单数=去重 订单号",
     "tag": ""
   },
   {
@@ -131,7 +131,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "13.06, 14799.7",
-    "sql": "WITH 订单汇总 AS (\n    SELECT\n        订单号,\n        SUM(CASE WHEN 状态 = '已退款' THEN 实付金额 ELSE 0 END) AS 退款金额,\n        SUM(实付金额) AS 订单金额\n    FROM 销售明细\n    WHERE 状态 IN ('已完成', '已退款')\n    GROUP BY 订单号\n)\nSELECT\n    ROUND(100.0 * SUM(退款金额) / NULLIF(SUM(订单金额), 0), 2) AS 退款率,\n    ROUND(SUM(退款金额), 2) AS 退款金额合计\nFROM 订单汇总",
+    "sql": "SELECT\n  ROUND(\n    SUM(CASE WHEN 状态 = '已退款' THEN 实付金额 ELSE 0 END) * 100.0\n    / NULLIF(SUM(CASE WHEN 状态 IN ('已完成', '已退款') THEN 实付金额 ELSE 0 END), 0),\n    2\n  ) AS 退款率,\n  ROUND(\n    SUM(CASE WHEN 状态 = '已退款' THEN 实付金额 ELSE 0 END),\n    2\n  ) AS 退款金额合计\nFROM 销售明细\nWHERE 状态 IN ('已完成', '已退款')",
     "basis": "口径：营收列=实付金额（另引用：金额）；状态=已完成/已退款",
     "tag": ""
   },
@@ -148,7 +148,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "1.09, 1253.0",
-    "sql": "SELECT\n  ROUND(SUM(折扣金额) * 100.0 / SUM(金额), 2) AS 折扣率,\n  ROUND(SUM(折扣金额), 2) AS 折扣金额合计\nFROM 销售明细\nWHERE 状态 <> '已取消'",
+    "sql": "SELECT\n    ROUND(SUM(折扣金额) * 100.0 / SUM(金额), 2) AS 折扣率,\n    ROUND(SUM(折扣金额), 2) AS 折扣金额合计\nFROM 销售明细\nWHERE 状态 <> '已取消'",
     "basis": "口径：状态=已取消",
     "tag": ""
   },
@@ -165,8 +165,8 @@
     "ok": true,
     "reason": "一致",
     "actual": "吴鹏, 16495.45 / 赵敏, 15224.05 / 郑凯, 13441.7 / 陈静, 12935.55 / 周洁, 12109.75 / 王敏, 10243.65 …共 10 行",
-    "sql": "SELECT 销售员, ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 销售员\nORDER BY 销售额 DESC, 销售员 ASC",
-    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消",
+    "sql": "SELECT 销售员, ROUND(SUM(实付金额), 2) AS 销售额\nFROM 销售明细\nWHERE 状态 <> '已取消'\n  AND 下单日期 >= '2026-01-01'\n  AND 下单日期 < '2026-07-01'\nGROUP BY 销售员\nORDER BY 销售额 DESC, 销售员 ASC",
+    "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；归期=下单日期（2026-01-01 ~ 2026-07-01，左闭右开）",
     "tag": ""
   },
   {
@@ -182,7 +182,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "金卡会员, 579.31 / 银卡会员, 558.37 / 普通会员, 516.2",
-    "sql": "SELECT 会员类型,\n       ROUND(SUM(实付金额) / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 会员类型\nORDER BY 客单价 DESC, 会员类型 ASC",
+    "sql": "SELECT\n    会员类型,\n    ROUND(SUM(实付金额) / COUNT(DISTINCT 订单号), 2) AS 客单价\nFROM 销售明细\nWHERE 状态 <> '已取消'\nGROUP BY 会员类型\nORDER BY 客单价 DESC, 会员类型",
     "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
     "tag": ""
   },
@@ -216,7 +216,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "天猫, 550.42, 566.96 / 小程序, 475.72, 489.56 / 抖音, 509.91, 524.17 / 线下门店, 568.24, 581.91",
-    "sql": "SELECT\n    渠道,\n    ROUND(SUM(实付金额) / COUNT(DISTINCT 订单号), 2) AS 客单价_含取消单,\n    ROUND(\n        SUM(CASE WHEN 状态 <> '已取消' THEN 实付金额 ELSE 0 END) /\n        COUNT(DISTINCT CASE WHEN 状态 <> '已取消' THEN 订单号 END),\n        2\n    ) AS 客单价_不含取消单\nFROM 销售明细\nGROUP BY 渠道\nORDER BY 渠道",
+    "sql": "SELECT 渠道,\n       ROUND(SUM(实付金额) * 1.0 / NULLIF(COUNT(DISTINCT 订单号), 0), 2) AS 客单价_含取消单,\n       ROUND(SUM(CASE WHEN 状态 <> '已取消' THEN 实付金额 ELSE 0 END) * 1.0\n             / NULLIF(COUNT(DISTINCT CASE WHEN 状态 <> '已取消' THEN 订单号 END), 0), 2) AS 客单价_不含取消单\nFROM 销售明细\nGROUP BY 渠道\nORDER BY 渠道",
     "basis": "口径：营收列=实付金额（另引用：金额）；状态=已取消；订单数=去重 订单号",
     "tag": ""
   },

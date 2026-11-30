@@ -29,7 +29,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "杭州, 192967.0 / 北京, 180134.0 / 广州, 170553.0 / 深圳, 166029.0 / 成都, 134886.0 / 上海, 128758.0",
-    "sql": "SELECT 城市,\n       ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 城市\nORDER BY 房费收入 DESC, 城市 ASC",
+    "sql": "SELECT 城市, ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'\nGROUP BY 城市\nORDER BY 房费收入 DESC, 城市 ASC",
     "basis": "口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）",
     "tag": ""
   },
@@ -45,8 +45,8 @@
     "golden_sql": "",
     "ok": true,
     "reason": "一致",
-    "actual": "OTA 平台, 174, 261348.0 / 官网直订, 172, 266392.0 / 微信小程序, 145, 230700.0 / 电话预订, 132, 214887.0",
-    "sql": "SELECT\n    渠道,\n    COUNT(DISTINCT 预订编号) AS 预订数,\n    ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 渠道\nORDER BY 渠道",
+    "actual": "官网直订, 172, 266392.0 / OTA 平台, 174, 261348.0 / 微信小程序, 145, 230700.0 / 电话预订, 132, 214887.0",
+    "sql": "SELECT\n    渠道,\n    COUNT(DISTINCT 预订编号) AS 预订数,\n    ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 渠道\nORDER BY 房费收入 DESC, 渠道 ASC",
     "basis": "口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）；订单数=去重 预订编号",
     "tag": ""
   },
@@ -63,7 +63,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "01, 104803.0 / 02, 56937.0 / 03, 83285.0 / 04, 81135.0 / 05, 84803.0 / 06, 83995.0 …共 12 行",
-    "sql": "SELECT strftime('%m', 入住日期) AS 月份, ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY strftime('%m', 入住日期)\nORDER BY 月份",
+    "sql": "SELECT strftime('%m', 入住日期) AS 月份,\n       ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY strftime('%m', 入住日期)\nORDER BY 月份",
     "basis": "口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）",
     "tag": ""
   },
@@ -114,7 +114,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "行政套房, 117, 330210.0 / 家庭房, 121, 224729.0 / 大床房, 117, 166767.0 / 双人间, 133, 150131.0 / 单人间, 135, 101490.0",
-    "sql": "SELECT 房型,\n       COUNT(DISTINCT 预订编号) AS 预订数,\n       ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 房型\nORDER BY 房费收入 DESC, 房型",
+    "sql": "SELECT\n    房型,\n    COUNT(DISTINCT 预订编号) AS 预订数,\n    ROUND(SUM(房费), 2) AS 房费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 房型\nORDER BY 房费收入 DESC, 房型 ASC",
     "basis": "口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）；订单数=去重 预订编号",
     "tag": ""
   },
@@ -131,7 +131,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "已入住, 623, 12.38 / 已取消, 99, 12.38 / 待入住, 39, 12.38 / 未到店, 39, 12.38",
-    "sql": "SELECT\n    预订状态,\n    COUNT(DISTINCT 预订编号) AS 订单数,\n    (\n        SELECT ROUND(\n            SUM(CASE WHEN 预订状态 = '已取消' THEN 1 ELSE 0 END) * 100.0\n            / COUNT(DISTINCT 预订编号),\n            2\n        )\n        FROM 预订明细\n        WHERE 入住日期 >= '2026-01-01'\n          AND 入住日期 < '2027-01-01'\n    ) AS 取消率\nFROM 预订明细\nWHERE 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 预订状态\nORDER BY 预订状态",
+    "sql": "SELECT\n    预订状态,\n    COUNT(DISTINCT 预订编号) AS 订单数,\n    ROUND(\n        100.0 * (\n            SELECT COUNT(DISTINCT 预订编号)\n            FROM 预订明细\n            WHERE 入住日期 >= '2026-01-01'\n              AND 入住日期 < '2027-01-01'\n              AND 预订状态 = '已取消'\n        ) / NULLIF((\n            SELECT COUNT(DISTINCT 预订编号)\n            FROM 预订明细\n            WHERE 入住日期 >= '2026-01-01'\n              AND 入住日期 < '2027-01-01'\n        ), 0),\n        2\n    ) AS 取消率\nFROM 预订明细\nWHERE 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 预订状态\nORDER BY 订单数 DESC, 预订状态",
     "basis": "口径：状态=已取消；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）；订单数=去重 预订编号",
     "tag": ""
   },
@@ -148,7 +148,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "48666.35",
-    "sql": "SELECT ROUND(SUM(服务费), 2) AS 服务费收入\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'",
+    "sql": "SELECT ROUND(SUM(服务费),2) AS 服务费收入 FROM 预订明细 WHERE 预订状态 = '已入住' AND 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'",
     "basis": "口径：状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）",
     "tag": ""
   },
@@ -165,7 +165,7 @@
     "ok": true,
     "reason": "一致",
     "actual": "2.83, 27536.85",
-    "sql": "SELECT\n  ROUND(SUM(优惠金额) * 100.0 / SUM(房费), 2) AS 整体优惠率,\n  ROUND(SUM(优惠金额), 2) AS 优惠金额合计\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'",
+    "sql": "SELECT\n  ROUND(SUM(优惠金额) * 1.0 / SUM(房费) * 100, 2) AS 整体优惠率,\n  ROUND(SUM(优惠金额), 2) AS 优惠金额合计\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'",
     "basis": "口径：营收列=房费（另引用：优惠金额）；状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）",
     "tag": ""
   },
@@ -215,8 +215,8 @@
     "golden_sql": "",
     "ok": true,
     "reason": "一致",
-    "actual": "南山汇智酒店, 667.29 / 国贸瑞景酒店, 883.48 / 外滩华庭酒店, 763.24 / 天府锦里酒店, 507.09 / 望京星汇酒店, 606.73 / 珠江新城悦府, 726.96 …共 10 行",
-    "sql": "SELECT\n    酒店名称,\n    ROUND(SUM(房费) * 1.0 / SUM(间夜数), 2) AS 平均每晚房价\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 酒店名称\nORDER BY 酒店名称",
+    "actual": "国贸瑞景酒店, 883.48 / 西湖揽月酒店, 800.69 / 外滩华庭酒店, 763.24 / 珠江新城悦府, 726.96 / 南山汇智酒店, 667.29 / 虹桥云际酒店, 644.75 …共 10 行",
+    "sql": "SELECT\n    酒店名称,\n    ROUND(SUM(房费) * 1.0 / SUM(间夜数), 2) AS 平均每晚房价\nFROM 预订明细\nWHERE 预订状态 = '已入住'\n  AND 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\nGROUP BY 酒店名称\nORDER BY 平均每晚房价 DESC, 酒店名称 ASC",
     "basis": "口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）",
     "tag": ""
   },
@@ -266,9 +266,9 @@
     "golden_sql": "",
     "ok": true,
     "reason": "一致",
-    "actual": "上海, 1591.9, 1551.3 / 北京, 1725.59, 1766.02 / 广州, 1549.06, 1536.51 / 成都, 1191.83, 1226.24 / 杭州, 1846.43, 1837.78 / 深圳, 1539.41, 1482.4",
-    "sql": "SELECT\n    城市,\n    ROUND(SUM(房费) * 1.0 / COUNT(DISTINCT 预订编号), 2) AS 含取消单平均订单房价,\n    ROUND(\n        SUM(CASE WHEN 预订状态 = '已入住' THEN 房费 ELSE 0 END) * 1.0\n        / NULLIF(COUNT(DISTINCT CASE WHEN 预订状态 = '已入住' THEN 预订编号 END), 0),\n        2\n    ) AS 不含取消单平均订单房价\nFROM 预订明细\nWHERE 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'\nGROUP BY 城市\nORDER BY 城市",
-    "basis": "口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）；订单数=去重 预订编号",
+    "actual": "上海, 1551.3, 1250.08 / 北京, 1766.02, 1513.73 / 广州, 1536.51, 1332.45 / 成都, 1226.24, 1096.63 / 杭州, 1837.78, 1581.7 / 深圳, 1482.4, 1307.31",
+    "sql": "SELECT\n    城市,\n    ROUND(\n        SUM(CASE WHEN 预订状态 = '已入住' THEN 房费 ELSE 0 END) * 1.0\n        / COUNT(DISTINCT CASE WHEN 预订状态 = '已入住' THEN 预订编号 END),\n        2\n    ) AS 不含取消单平均订单房价,\n    ROUND(\n        SUM(CASE WHEN 预订状态 = '已入住' THEN 房费 ELSE 0 END) * 1.0\n        / COUNT(DISTINCT CASE WHEN 预订状态 IN ('已入住', '已取消') THEN 预订编号 END),\n        2\n    ) AS 含取消单平均订单房价\nFROM 预订明细\nWHERE 入住日期 >= '2026-01-01'\n  AND 入住日期 < '2027-01-01'\n  AND 预订状态 IN ('已入住', '已取消')\nGROUP BY 城市\nORDER BY 城市",
+    "basis": "口径：营收列=房费（不含 服务费、优惠金额、实付金额）；状态=已入住/已取消；归期=入住日期（2026-01-01 ~ 2027-01-01，左闭右开）",
     "tag": ""
   },
   {
