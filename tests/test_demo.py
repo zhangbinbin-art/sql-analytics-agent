@@ -433,8 +433,8 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
 
     # 草稿能识别出关键字段
     draft = build_draft(P("data/imports/hotel_2026.db"), "预订明细")
-    check("草稿按净额优先选营收列", draft["revenue_column"] == "实付金额"
-          and draft["revenue_basis"] == "net", draft["revenue_column"])
+    check("酒店类按房费计营收", draft["revenue_column"] == "房费"
+          and draft["revenue_basis"] == "gross_hotel", draft["revenue_column"])
     check("草稿识别状态枚举", "已入住" in draft["status_values"]["计入销售"], str(draft["status_values"]))
     check("草稿识别归期", draft["time_field"] == "入住日期", draft["time_field"])
     check("草稿识别粒度与去重键", draft["granularity"] == "order" and draft["grain_key"] == "预订编号")
@@ -516,6 +516,22 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
     check("毛额与实付并存标记歧义", amb["ambiguous_revenue"] is True)
     names = [a["name"] for a in amb["revenue_alternatives"]]
     check("候选里同时有毛额与实付", "商品金额" in names and "实付金额" in names, str(names))
+
+
+    # 电商类：实付优先（与酒店例外对照）
+    ecom_like = tmp_dir / "ecom_like.db"
+    if ecom_like.exists():
+        ecom_like.unlink()
+    import sqlite3 as _sq2
+    conn = _sq2.connect(ecom_like)
+    conn.execute("CREATE TABLE t (订单号 TEXT, 下单日期 TEXT, 商品金额 REAL, 运费 REAL, "
+                 "实付金额 REAL, 订单状态 TEXT)")
+    conn.execute("INSERT INTO t VALUES ('A','2026-10-01', 100, 0, 90, '已发货')")
+    conn.commit()
+    conn.close()
+    ecom_draft = build_draft(ecom_like, "t")
+    check("电商类按实付计营收", ecom_draft["revenue_column"] == "实付金额"
+          and ecom_draft["revenue_basis"] == "net", ecom_draft["revenue_column"])
 
     for leftover in tmp_dir.glob("*"):
         try:

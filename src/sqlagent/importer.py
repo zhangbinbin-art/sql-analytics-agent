@@ -500,6 +500,8 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
 # ---------------------------------------------------------------------------
 
 QUANTITY_HINTS = ("数量", "件数", "间夜", "销量", "qty", "quantity", "nights")
+# 酒店/住宿类信号：这类业务里「房费」才是营收，实付含服务费与优惠，不能默认当营收
+HOTEL_HINTS = ("房费", "间夜", "入住日期", "离店", "房型", "酒店", "客源", "预订编号")
 DIMENSION_HINTS = ("城市", "省份", "门店", "渠道", "类目", "品类", "会员", "房型", "客源",
                    "支付方式", "销售员", "酒店", "站点", "会员等级", "商品类目")
 
@@ -561,7 +563,15 @@ def build_draft(db_path: Path, table: str) -> dict:
         #   2) 房费/商品金额等毛额 → 只有在没有净额列时才用
         #   3) 全表只有一个数值列 → 兜底
         revenue_basis = ""
-        if paid:
+        is_hotel = any(any(hint in name for hint in HOTEL_HINTS) for name in names)
+        hotel_gross = next((c for c in names if "房费" in c), "")
+        if is_hotel and hotel_gross:
+            # 酒店类：房费是营收，实付=房费+服务费−优惠，不能当营收
+            revenue = hotel_gross
+            revenue_basis = "gross_hotel"
+            if paid and paid != hotel_gross:
+                excluded_pool = sorted(set(excluded_pool + [paid]))
+        elif paid:
             revenue = paid
             revenue_basis = "net"
             if gross and gross != paid:
