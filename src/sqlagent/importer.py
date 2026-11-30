@@ -613,6 +613,8 @@ def build_draft(db_path: Path, table: str) -> dict:
             "time_field": _guess_time_field(date_cols),
             "dimension_columns": dimensions[:8],
             "numeric_columns": numeric,
+            "revenue_alternatives": _revenue_alternatives(names, numeric, total),
+            "ambiguous_revenue": bool(paid and gross and paid != gross),
             "manual_mode": not amounts,
             "fallback": fallback_reason,
             "granularity": granularity,
@@ -640,6 +642,21 @@ def _classify_status(value: str) -> str:
     if value.startswith("待") or any(word in value for word in REVENUE_STATUS_EXCLUDE):
         return "排除"
     return "排除"
+
+
+def _revenue_alternatives(names: list[str], numeric: list[str], total) -> list[dict]:
+    """列出所有金额类候选（含被排除的运费/优惠/实付），供用户判断该选哪个。"""
+    out = []
+    for col in numeric:
+        low = col.lower()
+        if not any(w in low for w in MONEY_WORDS):
+            continue
+        out.append({"name": col, "total": round(float(total(col)), 2),
+                    "kind": "净额" if any(w in low for w in ("实付", "paid")) else
+                            ("费用" if any(w in low for w in ("运费", "服务费", "shipping", "service"))
+                             else ("折扣" if any(w in low for w in MONEY_EXCLUDE) else "毛额"))})
+    out.sort(key=lambda x: -x["total"])
+    return out
 
 
 def _guess_time_field(candidates: list[str]) -> str:

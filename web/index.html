@@ -677,9 +677,11 @@ if (initial) { $("q").value = initial; ask(); }
     const d = data.draft;
     const st = d.status_values || {};
 
-    const amountList = (d.amount_candidates && d.amount_candidates.length)
-      ? d.amount_candidates
-      : (d.numeric_columns || []).map(n => ({name: n, total: "-"}));
+    const amountList = (d.revenue_alternatives && d.revenue_alternatives.length)
+      ? d.revenue_alternatives
+      : ((d.amount_candidates && d.amount_candidates.length)
+         ? d.amount_candidates
+         : (d.numeric_columns || []).map(n => ({name: n, total: "-"})));
     const amountOpts = amountList
       .map(a => `<option value="${esc(a.name)}" ${a.name === d.revenue_column ? "selected" : ""}>${esc(a.name)}（合计 ${a.total}）</option>`)
       .join("") || `<option value="">（无可选数值列，请手动填写）</option>`;
@@ -705,7 +707,8 @@ if (initial) { $("q").value = initial; ask(); }
         <span class="confirm-hint">模板只做预填充，仍需点「确认口径」</span></div>
       <div class="confirm-row"><label>营收列</label>
         <select id="cf-revenue">${amountOpts}</select>
-        <span class="confirm-hint">${d.manual_mode ? "未识别出金额列，请从全部数值列里手动绑定" : "销售额/收入用它；运费、优惠、实付等勾在下面"}</span></div>
+        <span class="confirm-hint">${d.manual_mode ? "未识别出金额列，请从全部数值列里手动绑定"
+          : (d.ambiguous_revenue ? "⚠ 检测到毛额与实付并存，请确认用哪一列" : "销售额/收入用它；运费、优惠、实付等勾在下面")}</span></div>
       <div class="confirm-row"><label>不计入营收</label>${exclBoxes || "<span class=confirm-hint>无</span>"}</div>
       ${d.status_column ? `
       <div class="confirm-row"><label>状态列</label>

@@ -500,6 +500,22 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
     check("单数值列兜底为营收", single["revenue_column"] == "数值", single["revenue_column"])
     check("兜底有标记", single["fallback"] == "single_numeric", single["fallback"])
 
+
+    # 毛额与实付并存时标记歧义，并列出候选
+    amb_db = tmp_dir / "ambiguous.db"
+    if amb_db.exists():
+        amb_db.unlink()
+    import sqlite3 as _sq
+    conn = _sq.connect(amb_db)
+    conn.execute("CREATE TABLE t (订单号 TEXT, 日期 TEXT, 商品金额 REAL, 运费 REAL, 实付金额 REAL)")
+    conn.execute("INSERT INTO t VALUES ('A','2026-10-01', 100, 0, 90)")
+    conn.commit()
+    conn.close()
+    amb = build_draft(amb_db, "t")
+    check("毛额与实付并存标记歧义", amb["ambiguous_revenue"] is True)
+    names = [a["name"] for a in amb["revenue_alternatives"]]
+    check("候选里同时有毛额与实付", "商品金额" in names and "实付金额" in names, str(names))
+
     for leftover in tmp_dir.glob("*"):
         try:
             leftover.unlink()
