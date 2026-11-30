@@ -288,10 +288,17 @@ def _choose_revenue(names: list[str], numeric: list[str], total):
     返回 (revenue_column, basis, 需要额外排除的列)。
     """
     paid = next((c for c in names if any(k in c.lower() for k in PAID_WORDS)), "")
-    gross = next((c for c in numeric
+    candidates = [c for c in numeric
                   if any(w in c.lower() for w in MONEY_WORDS)
                   and not any(w in c.lower() for w in MONEY_EXCLUDE)
-                  and not any(w in c.lower() for w in ("实付", "paid"))), "")
+                  and not any(w in c.lower() for w in ("实付", "paid"))]
+    # 毛额优先取「商品金额/房费/原价」这类合计列，单价只是单价，不能当营收
+    gross = next((c for c in candidates if any(k in c for k in ("商品", "房费", "原价", "金额"))), "")
+    if not gross:
+        gross = next((c for c in candidates
+                      if not any(k in c.lower() for k in ("单价", "价格", "price"))), "")
+    if not gross and candidates:
+        gross = candidates[0]
     is_hotel = any(any(hint in name for hint in HOTEL_HINTS) for name in names)
     hotel_gross = next((c for c in names if "房费" in c), "")
 
