@@ -50,13 +50,19 @@ def summarize(path: Path) -> dict:
     }
 
 
-def list_traces(query: str = "", limit: int = 50) -> list[dict]:
+def list_traces(query: str = "", limit: int = 50,
+                start: str = "", end: str = "") -> list[dict]:
     if not TRACE_DIR.exists():
         return []
     files = sorted(TRACE_DIR.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
     items = []
     for path in files:
         summary = summarize(path)
+        day = summary["modified"][:10]
+        if start and day < start:
+            continue
+        if end and day > end:
+            continue
         if query:
             haystack = " ".join([summary["question"], summary["id"], summary["source"],
                                  summary["sql"]]).lower()

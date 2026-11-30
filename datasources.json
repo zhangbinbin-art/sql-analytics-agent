@@ -29,5 +29,10 @@
     "label": "酒店预订 2026 全年（用户测试集）",
     "db": "data/imports/hotel_2026.db",
     "metadata": "datasets/hotel_2026/metadata.json"
+  },
+  "noclean_unit": {
+    "label": "messy_sales",
+    "db": "data/imports/noclean_unit.db",
+    "metadata": "data/imports/noclean_unit-metadata.json"
   }
 }

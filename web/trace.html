@@ -34,6 +34,8 @@
 
   <div class="bar">
     <input id="q" placeholder="搜索：问题关键词、trace id、表名…">
+    <input id="start" type="date" title="起始日期" style="flex:0 0 150px">
+    <input id="end" type="date" title="结束日期" style="flex:0 0 150px">
     <button id="search">搜索</button>
     <a href="/">返回问数</a>
   </div>
@@ -48,7 +50,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 async function loadList(query) {
-  const res = await fetch("/api/traces?limit=100&q=" + encodeURIComponent(query || ""));
+  const start = $("start").value, end = $("end").value;
+  const res = await fetch("/api/traces?limit=100&q=" + encodeURIComponent(query || "")
+    + "&start=" + encodeURIComponent(start) + "&end=" + encodeURIComponent(end));
   const data = await res.json();
   const items = data.items || [];
   if (!items.length) { $("list").innerHTML = `<div class="empty">没有匹配的 trace</div>`; return; }

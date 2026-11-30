@@ -168,8 +168,12 @@
     <summary>用自己的数据：上传 CSV / Excel 表格</summary>
     <div style="margin-top:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <input type="file" id="file" accept=".csv,.xlsx" style="font-size:13.5px">
+      <label style="font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer">
+        <input type="checkbox" id="auto-clean" checked> 自动清洗（表头/合计行/货币符号）
+      </label>
       <span id="up-status" style="font-size:13px;color:var(--muted)">首行需为表头，导入后自动切换数据源</span>
     </div>
+    <div id="clean-preview"></div>
   </details>
 
   <details class="rules" id="rules">
@@ -543,6 +547,7 @@ async function uploadFile(file){
     status.style.color = "var(--ok)";
     HISTORY = [];
     $("q").value = "";
+    renderCleaning(data.cleaning);
     showDraft(data.source);
         $("out").innerHTML = `<div class="card"><h2>数据已就绪</h2>
       <div class="summary">表：${data.tables.map(esc).join("、")}<br>
@@ -638,6 +643,21 @@ if (initial) { $("q").value = initial; ask(); }
       granularity: $("cf-grain-type").value,
       grain_key: $("cf-grain-key").value,
     };
+  }
+
+  function renderCleaning(reports) {
+    const box = $("clean-preview");
+    if (!box) return;
+    if (!reports || !reports.length || !reports.some(r => r.changed)) { box.innerHTML = ""; return; }
+    box.innerHTML = reports.map(r => `
+      <div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(124,150,255,.07);
+                  border:1px dashed rgba(124,150,255,.3);font-size:12.5px">
+        <strong>清洗「${esc(r.sheet)}」</strong>：表头第 ${r.header_row + 1} 行 · 删除 ${r.removed_rows} 行合计
+        · 转换 ${r.converted_cells} 个数值 · 补全 ${r.filled_cells} 处合并单元格
+        ${(r.warnings || []).map(w => `<div style="color:#9fb0c9">- ${esc(w)}</div>`).join("")}
+        <div style="margin-top:6px;color:#8fa0bb">清洗前：<code>${esc(JSON.stringify((r.before || [])[1] || (r.before || [])[0] || []))}</code></div>
+        <div style="color:#8fa0bb">清洗后：<code>${esc(JSON.stringify((r.after || [])[1] || (r.after || [])[0] || []))}</code></div>
+      </div>`).join("");
   }
 
   async function showDraft(source, templateName) {

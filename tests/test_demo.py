@@ -612,6 +612,8 @@ def test_templates(cfg, catalog, index) -> None:
 def test_traceview(cfg, catalog, index) -> None:
     """Trace 检索：列表、摘要、按关键词过滤、读取详情。"""
     print("\n16. Trace 检索")
+    from pathlib import Path as P
+
     from sqlagent.traceview import list_traces, load_trace
 
     items = list_traces(limit=5)
@@ -624,6 +626,21 @@ def test_traceview(cfg, catalog, index) -> None:
         check("能读取详情", detail and detail["events"][0].get("step") == "start")
         filtered = list_traces(query="不存在的关键词xyz", limit=5)
         check("关键词过滤生效", filtered == [])
+
+        today = first["modified"][:10]
+        same_day = list_traces(limit=5, start=today, end=today)
+        check("按日期过滤命中当天", all(i["modified"][:10] == today for i in same_day),
+              str(len(same_day)))
+        check("未来日期过滤为空", list_traces(limit=5, start="2099-01-01") == [])
+
+    # 关闭清洗时保留原始表头
+    from sqlagent.importer import import_file as _import
+    messy = P("data/imports/_demo/messy_sales.xlsx")
+    if messy.exists():
+        raw_result = _import(messy, source="noclean_unit", auto_clean=False)
+        raw_cols = [c["name"] for c in raw_result.tables[0]["columns"]]
+        check("关闭清洗保留原始表头", "列2" in raw_cols or "创锋" in raw_cols[0],
+              str(raw_cols[:2]))
 
 
 def test_field_dictionary(cfg, catalog, index) -> None:

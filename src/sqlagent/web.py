@@ -114,8 +114,11 @@ class Handler(BaseHTTPRequestHandler):
             from .traceview import list_traces
             query = parse_qs(urlparse(self.path).query)
             q = (query.get("q") or [""])[0]
+            start = (query.get("start") or [""])[0]
+            end = (query.get("end") or [""])[0]
             limit = int((query.get("limit") or ["50"])[0] or 50)
-            self._json(200, {"ok": True, "items": list_traces(q, limit=min(limit, 200))})
+            self._json(200, {"ok": True, "items": list_traces(
+                q, limit=min(limit, 200), start=start, end=end)})
         elif self.path.startswith("/api/trace?"):
             from urllib.parse import parse_qs, urlparse
             from .traceview import load_trace

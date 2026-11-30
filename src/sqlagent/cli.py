@@ -44,7 +44,8 @@ def _print_table(columns: list[str], rows: list[tuple]) -> None:
         print("  " + " | ".join(t.ljust(widths[i])[:28] for i, t in enumerate(line)))
 
 
-def _import(path_str: str, source: str | None, table_prefix: str = "") -> int:
+def _import(path_str: str, source: str | None, table_prefix: str = "",
+            auto_clean: bool = True) -> int:
     from .importer import import_file
 
     path = Path(path_str)
@@ -52,7 +53,8 @@ def _import(path_str: str, source: str | None, table_prefix: str = "") -> int:
         print(f"找不到文件：{path}")
         return 1
     try:
-        result = import_file(path, source=source, table_prefix=table_prefix)
+        result = import_file(path, source=source, table_prefix=table_prefix,
+                             auto_clean=auto_clean)
     except Exception as exc:
         print(f"导入失败：{exc}")
         return 2
@@ -285,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8000, help="Web 端口")
     parser.add_argument("--import", dest="import_path", metavar="FILE",
                         help="导入 CSV / Excel 表格，注册成可查询的数据源")
+    parser.add_argument("--no-clean", action="store_true",
+                        help="导入时关闭自动清洗（表头探测/合计行/货币符号）")
     parser.add_argument("--table-prefix", default="",
                         help="给导入的表加前缀，避免与现有库重名（如 raw_）")
     parser.add_argument("--db", default=None, help="数据库路径")
@@ -303,7 +307,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.import_path:
-        return _import(args.import_path, args.source, args.table_prefix)
+        return _import(args.import_path, args.source, args.table_prefix,
+                       auto_clean=not args.no_clean)
     if args.replay:
         return _replay(args.replay)
     if args.list_traces:
