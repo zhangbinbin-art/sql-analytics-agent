@@ -760,6 +760,9 @@ if (initial) { $("q").value = initial; ask(); }
     panel.innerHTML = `
       <h3>确认口径：${esc(d.table)}（${d.rows} 行）</h3>
       ${tableOpts}
+      <div style="text-align:right;margin:-6px 0 8px">
+        <a href="javascript:void(0)" id="cf-reset" style="color:#8fa0bb;font-size:12px">口径不对？恢复自动推断</a>
+      </div>
       <div class="confirm-row"><label>口径模板</label>
         <select id="cf-template">${tplOpts}</select>
         <button id="cf-save-tpl" style="background:#2c3548;color:#dfe7f5;border:0;border-radius:8px;padding:6px 12px;cursor:pointer">保存为模板</button>
@@ -797,6 +800,19 @@ if (initial) { $("q").value = initial; ask(); }
 
     panel.hidden = false;
     $("cf-template").onchange = (ev) => showDraft(source, ev.target.value || undefined, tableName);
+    if ($("cf-reset")) {
+      $("cf-reset").onclick = async () => {
+        if (!confirm("将按数据重新推断口径，并清除当前确认结果，继续？")) return;
+        const resp = await fetch("/api/reset", {
+          method: "POST",
+          headers: {"Content-Type": "application/json; charset=utf-8"},
+          body: JSON.stringify({table: d.table}),
+        });
+        const out = await resp.json();
+        if (out.ok) { showDraft(source); refreshMeta(); }
+        else { alert("恢复失败：" + (out.error || "")); }
+      };
+    }
     if ($("cf-table")) {
       $("cf-table").onchange = (ev) => showDraft(source, templateName, ev.target.value);
     }

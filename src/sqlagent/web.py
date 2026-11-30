@@ -175,15 +175,27 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if confirmed:
-            draft.update({
-                "revenue_column": saved["revenue_column"] or draft["revenue_column"],
-                "excluded_revenue_columns": saved["excluded_revenue_columns"] or [],
-                "status_column": saved["status_field"] or draft["status_column"],
-                "status_values": saved["status_values"] or draft["status_values"],
-                "time_field": saved["time_field"] or draft["time_field"],
-                "granularity": saved["granularity"] or draft["granularity"],
-                "grain_key": saved["grain_key"] or draft["grain_key"],
-            })
+            valid = {c.get("name") for c in (meta["tables"][table].get("columns") or [])}
+
+            def _ok(value):
+                return bool(value) and (not valid or value in valid)
+
+            if _ok(saved["revenue_column"]):
+                draft["revenue_column"] = saved["revenue_column"]
+            if saved["excluded_revenue_columns"]:
+                kept = [c for c in saved["excluded_revenue_columns"]
+                        if not valid or c in valid]
+                draft["excluded_revenue_columns"] = kept
+            if _ok(saved["status_field"]):
+                draft["status_column"] = saved["status_field"]
+                if saved["status_values"]:
+                    draft["status_values"] = saved["status_values"]
+            if _ok(saved["time_field"]):
+                draft["time_field"] = saved["time_field"]
+            if saved["granularity"]:
+                draft["granularity"] = saved["granularity"]
+            if _ok(saved["grain_key"]):
+                draft["grain_key"] = saved["grain_key"]
         self._json(200, {"ok": True, "source": source, "confirmed": confirmed,
                          "table": table, "tables": drafts,
                          "draft": draft, "rules": list(meta.get("rules", []))})
@@ -250,7 +262,8 @@ class Handler(BaseHTTPRequestHandler):
             trace_id = f"trace 写入失败：{exc}"
 
         self._json(200, {"ok": True, "source": source, "trace_id": trace_id,
-                         "changed": changed, "rules": result["rules"]})
+                         "changed": changed, "rules": result["rules"],
+                         "dropped": result.get("dropped", [])})
 
     def _remember_session(self, session_id: str, question: str, answer) -> None:
         """把这一轮的轻量上下文写回会话（普通与流式两条路径共用）。"""
@@ -294,6 +307,36 @@ class Handler(BaseHTTPRequestHandler):
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         table = next(iter(meta["tables"]))
         return meta_path, meta, table
+
+    def _reset_draft(self) -> None:
+        """把口径恢复为按数据重新推断：清掉该表的声明，取消 confirmed。"""
+        from .importer import build_draft
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            table = str(payload.get("table") or "").strip()
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        try:
+            meta_path, meta, default_table = self._current_table()
+            table = table or default_table
+            cfg = self.agent.cfg
+            draft = build_draft(cfg.db_path, table)
+            entry = meta["tables"][table]
+            entry.update({
+                "granularity": draft["granularity"], "grain_key": draft["grain_key"],
+                "status_field": draft["status_column"], "status_values": draft["status_values"],
+                "time_field": draft["time_field"], "revenue_column": draft["revenue_column"],
+                "excluded_revenue_columns": draft["excluded_revenue_columns"],
+            })
+            meta["confirmed"] = False
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            Handler.agent = _build_agent(load_config(source=cfg.source))
+        except Exception as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+        self._json(200, {"ok": True, "table": table, "draft": draft})
 
     def _prefer(self) -> None:
         """采用备选口径：记成偏好覆盖，不动 metadata 文件。"""
@@ -487,6 +530,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.path == "/api/templates":
             self._save_template()
+            return
+        if self.path == "/api/reset":
+            self._reset_draft()
             return
         if self.path == "/api/prefer":
             self._prefer()

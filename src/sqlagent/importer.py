@@ -883,6 +883,25 @@ def apply_draft(metadata_path: Path, fields: dict) -> dict:
     meta = json.loads(metadata_path.read_text(encoding="utf-8"))
     table = fields["table"]
     target = meta["tables"][table]
+    # 列名校验：模板/前端传来的列名必须真实存在，否则整条丢弃（防止把模板写进别的表）
+    valid_columns = {c.get("name") for c in (target.get("columns") or [])}
+    dropped: list[str] = []
+    if valid_columns:
+        for key in ("revenue_column", "status_column", "time_field", "grain_key"):
+            value = fields.get(key)
+            if value and value not in valid_columns:
+                dropped.append(f"{key}={value}")
+                fields = {k: v for k, v in fields.items() if k != key}
+        excluded_in = fields.get("excluded_revenue_columns")
+        if excluded_in:
+            kept = [c for c in excluded_in if c in valid_columns]
+            if len(kept) != len(excluded_in):
+                dropped.append("excluded=" + ",".join(c for c in excluded_in if c not in valid_columns))
+            fields = {**fields, "excluded_revenue_columns": kept}
+        # 状态列被丢弃时，状态枚举也不能写进去
+        if any(d.startswith("status_column=") for d in dropped):
+            fields = {k: v for k, v in fields.items() if k != "status_values"}
+
     # 缺省字段沿用原值：只更新调用方明确给出的项，避免部分更新把声明清空
     merged = {
         "table": table,
@@ -934,7 +953,7 @@ def apply_draft(metadata_path: Path, fields: dict) -> dict:
         remember_fields(fields)          # 人工绑定写进词典，下次同名列自动复用
     except Exception:
         pass
-    return {"rules": rules, "checks": checks, "metrics": metrics}
+    return {"rules": rules, "checks": checks, "metrics": metrics, "dropped": dropped}
 
 
 def _count_rows(db_path: Path, table: str) -> int:

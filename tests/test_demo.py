@@ -625,6 +625,27 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
         check("真实状态值放行", "C21" not in [i.code for i in
                                      _check21(good_sql, "销售额是多少？", b2b, known_values=known)])
 
+
+    # apply_draft 拒绝不存在的列名（模板不要把别的表的口径写进来）
+    tmp_meta = tmp_dir / "guard-meta.json"
+    tmp_meta.write_text(json.dumps({"tables": {"t": {
+        "columns": [{"name": "单据编号", "type": "TEXT"}, {"name": "含税金额(元)", "type": "REAL"},
+                    {"name": "订单状态", "type": "TEXT"}],
+        "revenue_column": "含税金额(元)", "status_field": "订单状态",
+        "status_values": {"计入销售": ["已开票"], "排除": [], "单列": []},
+        "time_field": "", "granularity": "order", "grain_key": "单据编号",
+        "excluded_revenue_columns": []}}, "rules": [], "metrics": []}, ensure_ascii=False), encoding="utf-8")
+    res = apply_draft(tmp_meta, {"table": "t", "revenue_column": "order_amount",
+                                 "status_column": "status",
+                                 "status_values": {"计入销售": ["paid"]}, "grain_key": "order_id"})
+    saved = json.loads(tmp_meta.read_text(encoding="utf-8"))["tables"]["t"]
+    check("模板列名被拒：营收列保持", saved["revenue_column"] == "含税金额(元)", saved["revenue_column"])
+    check("模板列名被拒：状态列保持", saved["status_field"] == "订单状态", saved["status_field"])
+    check("模板列名被拒：状态枚举不写入", saved["status_values"]["计入销售"] == ["已开票"],
+          str(saved["status_values"]))
+    check("丢弃字段有记录", any("order_amount" in d for d in res.get("dropped", [])),
+          str(res.get("dropped")))
+
     for leftover in tmp_dir.glob("*"):
         try:
             leftover.unlink()
