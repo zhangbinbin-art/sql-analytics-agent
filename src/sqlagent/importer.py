@@ -524,7 +524,10 @@ def build_draft(db_path: Path, table: str) -> dict:
         amounts.sort(key=lambda x: -x["total"])
         revenue = amounts[0]["name"] if amounts else ""
 
-        # 选列规则：有运费/服务费 → 取毛额；只有折扣 → 取实付；否则取总额最大的
+        # 选列规则：
+        #   1) 表里有运费/服务费 → 一律取毛额（即使同时有折扣，也不能自动改取实付）
+        #   2) 没有运费/服务费、但有折扣 → 取实付
+        #   3) 其余情况取总额最大的金额列
         has_fee = any(any(w in c.lower() for w in ("运费", "服务费", "shipping", "service"))
                       for c in names)
         gross = next((a["name"] for a in amounts
@@ -544,22 +547,16 @@ def build_draft(db_path: Path, table: str) -> dict:
 
         quantities = [c for c in numeric if any(w in c.lower() for w in QUANTITY_HINTS)]
 
-        status_col = _pick(names, STATUS_HINTS)
+        # 状态枚举推断（只是默认值，用户在卡片里可随意改）
+        # 计入销售：仅白名单里的终态；排除：待* / 取消 / 退款 / 未到店 / 缺货 / 作废 / 关闭
+        # 单列：不再自动分配，留给用户手动归类
+        status_col = _pick(names, STATUS_HINTS) or ""
         status_map = {"计入销售": [], "排除": [], "单列": []}
         if status_col:
             values = [str(r[0]) for r in conn.execute(
                 f'SELECT DISTINCT "{status_col}" FROM "{table}" LIMIT 50').fetchall() if r[0] is not None]
             for value in values:
-                if any(w in value for w in CANCEL_WORDS):
-                    status_map["排除"].append(value)
-                elif any(w in value for w in PENDING_WORDS):
-                    status_map["排除"].append(value)
-                elif "未到店" in value or "no-show" in value.lower():
-                    status_map["单列"].append(value)
-                elif any(w in value for w in ("完成", "入住", "支付", "发货", "签收", "已退款")):
-                    status_map["计入销售"].append(value)
-                else:
-                    status_map["单列"].append(value)
+                status_map[_classify_status(value)].append(value)
 
         date_cols = [c for c in names if any(w in c.lower() for w in DATE_HINTS)]
         dimensions = [c for c in text_cols
@@ -568,6 +565,8 @@ def build_draft(db_path: Path, table: str) -> dict:
                           f'SELECT COUNT(DISTINCT "{c}") FROM "{table}"').fetchone()[0] <= 50]
 
         grain_key = _pick(names, ID_HINTS) or _pick(names, ID_EXTRA) or ""
+        # 粒度判定：行数 / 去重键数 > 1.2 视为明细表（一单多行），否则按订单表处理。
+        # 用 1.2 而不是 1.0，是为了容忍少量重复行带来的噪声。
         granularity = "order"
         if grain_key:
             distinct = conn.execute(f'SELECT COUNT(DISTINCT "{grain_key}") FROM "{table}"').fetchone()[0]
@@ -592,6 +591,24 @@ def build_draft(db_path: Path, table: str) -> dict:
         }
     finally:
         conn.close()
+
+
+# 计入销售的终态白名单：只有明确"已完成动作"的状态才算收入
+REVENUE_STATUS_WHITELIST = ("已完成", "已入住", "已支付", "已成交", "已核销", "已履约")
+# 默认排除：待* 开头，以及这些明确的负向/未完成状态
+REVENUE_STATUS_EXCLUDE = ("已取消", "已退款", "未到店", "缺货", "作废", "关闭")
+
+
+def _classify_status(value: str) -> str:
+    """把状态值分成「计入销售」或「排除」；未匹配白名单的一律保守归入排除。
+
+    单列分组不自动分配，由用户在前端卡片里手动拖拽。
+    """
+    if any(word in value for word in REVENUE_STATUS_WHITELIST):
+        return "计入销售"
+    if value.startswith("待") or any(word in value for word in REVENUE_STATUS_EXCLUDE):
+        return "排除"
+    return "排除"
 
 
 def _guess_time_field(candidates: list[str]) -> str:
@@ -686,9 +703,13 @@ def apply_draft(metadata_path: Path, fields: dict) -> dict:
     })
 
     rules, checks, metrics = rules_from_fields(table, fields)
-    # 保留人工规则，替换掉旧的推断规则
-    manual = [r for r in meta.get("rules", []) if "（自动推断" not in r and r not in rules]
-    meta["rules"] = rules + manual
+    # 人工规则保护：只替换上一次自动生成的规则，人工自定义的（如双口径对比）原样保留。
+    # 判断依据：规则带有「（自动推断」标记，或存在于上次生成的 rules_generated 里。
+    previous_generated = meta.get("rules_generated", [])
+    manual = [r for r in meta.get("rules", [])
+              if "（自动推断" not in r and r not in previous_generated and r not in rules]
+    meta["rules"] = manual + rules
+    meta["rules_generated"] = rules
     meta["checks"] = {**meta.get("checks", {}), **checks}
     meta["metrics"] = metrics
     meta["confirmed"] = True

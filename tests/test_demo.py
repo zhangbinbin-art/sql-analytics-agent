@@ -477,6 +477,72 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
             pass
 
 
+    # 新增约束：状态枚举默认分类
+    hotel_draft = build_draft(P("data/imports/hotel_2026.db"), "预订明细")
+    check("待入住默认归入排除", "待入住" in hotel_draft["status_values"]["排除"],
+          str(hotel_draft["status_values"]))
+    check("单列不自动分配", hotel_draft["status_values"]["单列"] == [])
+    check("已入住计入销售", "已入住" in hotel_draft["status_values"]["计入销售"])
+
+    # 粒度阈值分支：>1.2 判明细，否则订单
+    item_draft = build_draft(P("data/imports/ecom_q2.db"), "订单明细")
+    check("明细表判为 item", item_draft["granularity"] == "item", item_draft["granularity"])
+    check("订单表判为 order", hotel_draft["granularity"] == "order", hotel_draft["granularity"])
+
+    # 无状态列：字段置空，不报错
+    import sqlite3
+    no_status_db = tmp_dir / "nostatus.db"
+    if no_status_db.exists():
+        no_status_db.unlink()
+    conn = sqlite3.connect(no_status_db)
+    conn.execute("CREATE TABLE t (订单号 TEXT, 金额 REAL, 日期 TEXT)")
+    conn.execute("INSERT INTO t VALUES ('A', 10, '2026-01-01')")
+    conn.commit()
+    conn.close()
+    plain = build_draft(no_status_db, "t")
+    check("无状态列时状态字段为空",
+          plain["status_column"] == "" and plain["status_values"]["排除"] == [])
+
+    # 人工规则保护：自定义的双口径规则不能被自动规则覆盖
+    manual_meta = tmp_dir / "manual.json"
+    manual_meta.write_text(json.dumps({
+        "tables": {"t": {"name": "t", "comment": "", "columns": []}},
+        "rules": ["T16：客单价要同时给出含取消单和不含取消单两种口径（人工规则）"],
+        "checks": {}, "metrics": []}, ensure_ascii=False), encoding="utf-8")
+    fields = {"table": "t", "revenue_column": "实付金额", "excluded_revenue_columns": [],
+              "status_column": "状态", "status_values": {"计入销售": ["已完成"], "排除": ["已取消"]},
+              "time_field": "下单日期", "granularity": "item", "grain_key": "订单号"}
+    apply_draft(manual_meta, fields)
+    apply_draft(manual_meta, fields)          # 再应用一次，验证不会重复追加
+    saved2 = json.loads(manual_meta.read_text(encoding="utf-8"))
+    manual_rules = [r for r in saved2["rules"] if "人工规则" in r]
+    check("人工规则被保留", len(manual_rules) == 1, str(saved2["rules"]))
+    check("自动规则未重复追加",
+          len([r for r in saved2["rules"] if r.startswith("销售额 / 营收")]) == 1)
+
+
+    # 营收列加固：运费 + 折扣同时存在时仍取毛额
+    fee_db = tmp_dir / "fee_and_discount.db"
+    if fee_db.exists():
+        fee_db.unlink()
+    conn = sqlite3.connect(fee_db)
+    conn.execute("CREATE TABLE t (订单号 TEXT, 商品金额 REAL, 运费 REAL, 折扣金额 REAL, "
+                 "实付金额 REAL, 状态 TEXT, 下单日期 TEXT)")
+    conn.execute("INSERT INTO t VALUES ('A', 200, 10, 20, 190, '已完成', '2026-01-01')")
+    conn.execute("INSERT INTO t VALUES ('B', 300, 0, 30, 270, '已完成', '2026-01-02')")
+    conn.commit()
+    conn.close()
+    fee_draft = build_draft(fee_db, "t")
+    check("运费+折扣并存时取毛额", fee_draft["revenue_column"] == "商品金额",
+          fee_draft["revenue_column"])
+
+    for leftover in tmp_dir.glob("*"):
+        try:
+            leftover.unlink()
+        except OSError:
+            pass
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():

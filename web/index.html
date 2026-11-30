@@ -649,13 +649,14 @@ if (initial) { $("q").value = initial; ask(); }
         <select id="cf-revenue">${amountOpts}</select>
         <span class="confirm-hint">销售额/收入用它；运费、优惠、实付等勾在下面</span></div>
       <div class="confirm-row"><label>不计入营收</label>${exclBoxes || "<span class=confirm-hint>无</span>"}</div>
+      ${d.status_column ? `
       <div class="confirm-row"><label>状态列</label>
         <input type="text" id="cf-status" value="${esc(d.status_column || "")}" placeholder="如 订单状态">
       </div>
       <div class="confirm-row"><label>计入销售</label>
         <input type="text" id="cf-include" value="${esc((st["计入销售"] || []).join(", "))}">
         <label>排除</label><input type="text" id="cf-exclude" value="${esc((st["排除"] || []).join(", "))}">
-        <label>单列</label><input type="text" id="cf-separate" value="${esc((st["单列"] || []).join(", "))}"></div>
+        <label>单列</label><input type="text" id="cf-separate" value="${esc((st["单列"] || []).join(", "))}"></div>` : ""}
       <div class="confirm-row"><label>归期字段</label>
         <select id="cf-time">${timeOpts}</select>
         <span class="confirm-hint">收入按哪个日期归属；时间范围左闭右开</span></div>
@@ -677,12 +678,12 @@ if (initial) { $("q").value = initial; ask(); }
         table: d.table,
         revenue_column: $("cf-revenue").value,
         excluded_revenue_columns: Array.from(document.querySelectorAll(".excl:checked")).map(x => x.value),
-        status_column: $("cf-status").value.trim(),
-        status_values: {
+        status_column: $("cf-status") ? $("cf-status").value.trim() : "",
+        status_values: $("cf-include") ? {
           "计入销售": split($("cf-include").value),
           "排除": split($("cf-exclude").value),
           "单列": split($("cf-separate").value),
-        },
+        } : {"计入销售": [], "排除": [], "单列": []},
         time_field: $("cf-time").value,
         granularity: $("cf-grain-type").value,
         grain_key: $("cf-grain-key").value,
