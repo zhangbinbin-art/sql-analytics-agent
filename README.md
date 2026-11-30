@@ -12,6 +12,8 @@
   ↓ 结论 + 图表 + 口径自检
 ```
 
+> 项目现状与已知限制见 [docs/STATUS.md](docs/STATUS.md)
+
 ## 快速开始
 
 ```bash
