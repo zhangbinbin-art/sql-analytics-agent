@@ -552,6 +552,25 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
         finally:
             probe.close()
 
+    # 空值按角色处理：金额补 0、状态标「未知」；负数保留（冲销/退款行不删）
+    if auto_clean:
+        fix = sqlite3.connect(db_path)
+        try:
+            for t_meta in tables_meta:
+                for col in t_meta["columns"]:
+                    name, ctype = col["name"], (col.get("type") or "")
+                    low = name.lower()
+                    quoted = name.replace('"', '""')
+                    if ctype in ("INTEGER", "REAL") and any(w in low for w in MONEY_WORDS):
+                        fix.execute(f'UPDATE "{t_meta["name"]}" SET "{quoted}" = 0 '
+                                    f'WHERE "{quoted}" IS NULL')
+                    elif "TEXT" in ctype.upper() and any(w in name for w in ("状态", "status")):
+                        fix.execute(f'UPDATE "{t_meta["name"]}" SET "{quoted}" = \'未知\' '
+                                    f'WHERE "{quoted}" IS NULL OR TRIM("{quoted}") = \'\'')
+            fix.commit()
+        finally:
+            fix.close()
+
     payload = {
         "database": title or path.stem,
         "rules": rules,

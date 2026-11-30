@@ -345,6 +345,17 @@ class SqlAgent:
                             self.catalog, tables)
                         continue
 
+                    # 重试已耗尽：口径仍与 SQL 不一致 → 拦截，绝不返回计算结果
+                    hard = [p for p in problems
+                            if p.code in ("C2", "C3", "C17", "C18", "C20", "C22")]
+                    if hard:
+                        answer.error = ("口径与 SQL 不一致，请重新确认口径"
+                                        f"（{hard[0].code}：{hard[0].message}）")
+                        if tracer:
+                            tracer.log("blocked", code=hard[0].code,
+                                       message=hard[0].message)
+                        return self._finish(answer, started)
+
                 # ---- 执行 ----
                 try:
                     answer.result = run(conn, sql, self.cfg.max_rows, self.cfg.timeout_s)
