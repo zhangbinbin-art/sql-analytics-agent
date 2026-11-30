@@ -154,12 +154,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             cfg = load_config(source=source)
             meta = json.loads(cfg.metadata_path.read_text(encoding="utf-8"))
-            table = next(iter(meta["tables"]))
-            draft = build_draft(cfg.db_path, table)
+            names = list(meta["tables"])
+            requested = (query.get("table") or [""])[0]
+            table = requested if requested in names else names[0]
             template_name = (query.get("template") or [""])[0]
-            if template_name:
-                from .templates import apply_to_draft
-                draft = apply_to_draft(draft, template_name)
+            drafts = []
+            for name in names:
+                item = build_draft(cfg.db_path, name)
+                if template_name:
+                    from .templates import apply_to_draft
+                    item = apply_to_draft(item, template_name)
+                drafts.append({"name": name, "draft": item})
+            draft = next(d for d in drafts if d["name"] == table)["draft"]
             confirmed = bool(meta.get("confirmed"))
             saved = {k: meta["tables"][table].get(k) for k in (
                 "granularity", "grain_key", "status_field", "status_values",
@@ -179,6 +185,7 @@ class Handler(BaseHTTPRequestHandler):
                 "grain_key": saved["grain_key"] or draft["grain_key"],
             })
         self._json(200, {"ok": True, "source": source, "confirmed": confirmed,
+                         "table": table, "tables": drafts,
                          "draft": draft, "rules": list(meta.get("rules", []))})
 
     def _save_template(self) -> None:

@@ -415,7 +415,7 @@ def infer_rules(conn, table: str, columns: list[dict]):
 
 def import_file(path: Path, source: str | None = None, title: str | None = None,
                 register: bool = True, table_prefix: str = "",
-                auto_clean: bool = True) -> ImportResult:
+                auto_clean: bool = True, dedupe: bool = True) -> ImportResult:
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".csv":
@@ -429,7 +429,7 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
 
     # 同一份文件重复上传时，复用已审核的口径，避免出现「同数据、空规则」的副本
     file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
-    existing = _find_by_hash(file_hash)
+    existing = _find_by_hash(file_hash) if dedupe else None
     if existing is not None:
         meta = json.loads(Path(existing["metadata"]).read_text(encoding="utf-8"))
         if meta.get("rules"):
@@ -498,25 +498,37 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
     rules: list[str] = []
     checks: dict = {}
     metrics: list[dict] = []
-    declarations: dict = {}
+    declarations: dict[str, dict] = {}
+    rules_by_table: dict[str, list[str]] = {}
+
     if tables_meta:
         probe = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
         try:
-            rules, checks, metrics = infer_rules(probe, tables_meta[0]["name"],
-                                                 tables_meta[0]["columns"])
+            # 每张表独立推断：声明按表名隔离，不共用第一张表的结论
+            for t_meta in tables_meta:
+                table_name = t_meta["name"]
+                table_rules, table_checks, table_metrics = infer_rules(
+                    probe, table_name, t_meta["columns"])
+                draft = build_draft(db_path, table_name)
+                declarations[table_name] = {
+                    "granularity": draft["granularity"],
+                    "grain_key": draft["grain_key"],
+                    "status_field": draft["status_column"],
+                    "status_values": draft["status_values"],
+                    "time_field": draft["time_field"],
+                    "revenue_column": draft["revenue_column"],
+                    "excluded_revenue_columns": draft["excluded_revenue_columns"],
+                }
+                rules_by_table[table_name] = table_rules
+                rules.extend(f"[{table_name}] {r}" if len(tables_meta) > 1 else r
+                             for r in table_rules)
+                metrics.extend({**m, "tables": [table_name]} for m in table_metrics)
+                if not checks:
+                    checks = table_checks          # 自检配置以主表为准
+                elif table_checks.get("sales_amount_column"):
+                    checks.setdefault("extra_tables", {})[table_name] = table_checks
         finally:
             probe.close()
-        # 把草稿口径同时写成表级声明，导入后口径回显/自检就有依据
-        draft = build_draft(db_path, tables_meta[0]["name"])
-        declarations = {
-            "granularity": draft["granularity"],
-            "grain_key": draft["grain_key"],
-            "status_field": draft["status_column"],
-            "status_values": draft["status_values"],
-            "time_field": draft["time_field"],
-            "revenue_column": draft["revenue_column"],
-            "excluded_revenue_columns": draft["excluded_revenue_columns"],
-        }
 
     payload = {
         "database": title or path.stem,
@@ -524,9 +536,10 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
         "checks": checks,
         "tables": {
             t["name"]: {**{k: v for k, v in t.items() if k != "rows"},
-                        **(declarations if t["name"] == tables_meta[0]["name"] else {})}
+                        **declarations.get(t["name"], {})}
             for t in tables_meta
         },
+        "rules_by_table": rules_by_table,
         "metrics": metrics,
         "few_shots": [],
         "source_file_hash": file_hash,
@@ -838,13 +851,23 @@ def apply_draft(metadata_path: Path, fields: dict) -> dict:
     })
 
     rules, checks, metrics = rules_from_fields(table, merged)
-    # 人工规则保护：只替换上一次自动生成的规则，人工自定义的（如双口径对比）原样保留。
-    # 判断依据：规则带有「（自动推断」标记，或存在于上次生成的 rules_generated 里。
-    previous_generated = meta.get("rules_generated", [])
+    # 人工规则保护 + 多表隔离：按表保存自动规则，只替换当前这张表的，别的不动。
+    by_table = dict(meta.get("rules_by_table") or {})
+    by_table[table] = rules
+    meta["rules_by_table"] = by_table
+
+    multi = len(meta.get("tables", {})) > 1
+    generated = [f"[{name}] {r}" if multi else r
+                 for name, rules_list in by_table.items() for r in rules_list]
     manual = [r for r in meta.get("rules", [])
-              if "（自动推断" not in r and r not in previous_generated and r not in rules]
-    meta["rules"] = manual + rules
-    meta["rules_generated"] = rules
+              if "（自动推断" not in r and r not in generated and r not in rules]
+    meta["rules"] = generated + manual
+    meta["rules_generated"] = generated
+
+    # 指标只保留当前表的部分，其它表的指标保留
+    others = [m for m in (meta.get("metrics") or [])
+              if table not in (m.get("tables") or [])]
+    meta["metrics"] = others + metrics
     meta["checks"] = {**meta.get("checks", {}), **checks}
     meta["metrics"] = metrics
     meta["confirmed"] = True

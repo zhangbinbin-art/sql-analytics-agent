@@ -711,7 +711,7 @@ if (initial) { $("q").value = initial; ask(); }
       </div>`).join("");
   }
 
-  async function showDraft(source, templateName) {
+  async function showDraft(source, templateName, tableName) {
     const panel = $("confirm-panel");
     if (!panel) return;
     let tplNames = [];
@@ -721,7 +721,8 @@ if (initial) { $("q").value = initial; ask(); }
     } catch (e) { /* 模板不可用时忽略 */ }
 
     const url = "/api/draft?source=" + encodeURIComponent(source)
-      + (templateName ? "&template=" + encodeURIComponent(templateName) : "");
+      + (templateName ? "&template=" + encodeURIComponent(templateName) : "")
+      + (tableName ? "&table=" + encodeURIComponent(tableName) : "");
     const res = await fetch(url);
     const data = await res.json();
     if (!data.ok) { panel.hidden = true; return; }
@@ -750,8 +751,15 @@ if (initial) { $("q").value = initial; ask(); }
       .concat(tplNames.map(n => `<option value="${esc(n)}" ${n === (templateName || "") ? "selected" : ""}>${esc(n)}</option>`))
       .join("");
 
+    const tableOpts = (data.tables || []).length > 1
+      ? `<div class="confirm-row"><label>数据表</label>
+           <select id="cf-table">${data.tables.map(x =>
+             `<option value="${esc(x.name)}" ${x.name === d.table ? "selected" : ""}>${esc(x.name)}（${x.draft.rows} 行）</option>`).join("")}
+           </select><span class="confirm-hint">多表分别确认口径</span></div>`
+      : "";
     panel.innerHTML = `
       <h3>确认口径：${esc(d.table)}（${d.rows} 行）</h3>
+      ${tableOpts}
       <div class="confirm-row"><label>口径模板</label>
         <select id="cf-template">${tplOpts}</select>
         <button id="cf-save-tpl" style="background:#2c3548;color:#dfe7f5;border:0;border-radius:8px;padding:6px 12px;cursor:pointer">保存为模板</button>
@@ -786,7 +794,10 @@ if (initial) { $("q").value = initial; ask(); }
       </div>`;
 
     panel.hidden = false;
-    $("cf-template").onchange = (ev) => showDraft(source, ev.target.value || undefined);
+    $("cf-template").onchange = (ev) => showDraft(source, ev.target.value || undefined, tableName);
+    if ($("cf-table")) {
+      $("cf-table").onchange = (ev) => showDraft(source, templateName, ev.target.value);
+    }
 
     $("cf-save-tpl").onclick = async () => {
       const name = prompt("模板名称（例如：电商订单表）");

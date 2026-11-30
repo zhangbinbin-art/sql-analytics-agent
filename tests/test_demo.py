@@ -999,6 +999,50 @@ def test_preferences(cfg, catalog, index) -> None:
     check("清除后无偏好", get("unit_pref") == {})
 
 
+def test_multi_sheet(cfg, catalog, index) -> None:
+    """多 sheet 导入：每张表都要有自己的口径声明与规则。"""
+    print("\n23. 多 sheet 声明隔离")
+    import json
+    from pathlib import Path as P
+
+    from sqlagent.importer import apply_draft, import_file
+
+    src = P("eval/demo/multi_sheet_test.xlsx")
+    if not src.exists():
+        print("  [skip] 缺少多 sheet 测试文件")
+        return
+    name = "unit_multi_sheet"
+    reg_p = P("datasources.json")
+    reg = json.loads(reg_p.read_text(encoding="utf-8"))
+    reg.pop(name, None)
+    reg_p.write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding="utf-8")
+    meta_path = P(f"data/imports/{name}-metadata.json")
+    meta_path.unlink(missing_ok=True)
+
+    result = import_file(src, source=name, register=False, dedupe=False)
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    tables = list(meta["tables"])
+    check("导入两张表", len(tables) >= 2, str(tables))
+    for tname in tables:
+        decl = meta["tables"][tname]
+        check(f"{tname} 有营收声明", bool(decl.get("revenue_column")), str(decl.get("revenue_column")))
+        check(f"{tname} 有状态声明", bool(decl.get("status_field")), str(decl.get("status_field")))
+    check("规则按表存放", set((meta.get("rules_by_table") or {})) == set(tables),
+          str(list((meta.get("rules_by_table") or {}))))
+
+    # 确认其中一张表，另一张的声明不能被清空
+    other = tables[1]
+    before = dict(meta["tables"][other])
+    apply_draft(meta_path, {"table": tables[0], "revenue_column": "实付金额",
+                            "excluded_revenue_columns": ["商品金额"]})
+    after = json.loads(meta_path.read_text(encoding="utf-8"))
+    check("确认一张表不清空另一张",
+          after["tables"][other].get("status_field") == before.get("status_field"),
+          str(after["tables"][other].get("status_field")))
+    check("另一张表规则仍在", other in (after.get("rules_by_table") or {}))
+    meta_path.unlink(missing_ok=True)
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -1033,6 +1077,7 @@ def main() -> int:
     test_basis_injection(cfg, catalog, index)
     test_semantics(cfg, catalog, index)
     test_preferences(cfg, catalog, index)
+    test_multi_sheet(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:
