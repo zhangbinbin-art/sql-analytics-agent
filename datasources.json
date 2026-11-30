@@ -29,5 +29,60 @@
     "label": "酒店预订 2026 全年（用户测试集）",
     "db": "data/imports/hotel_2026.db",
     "metadata": "datasets/hotel_2026/metadata.json"
+  },
+  "网店销售数据集_2026Q3": {
+    "label": "网店销售数据集_2026Q3",
+    "db": "data/imports/网店销售数据集_2026Q3.db",
+    "metadata": "data/imports/网店销售数据集_2026Q3-metadata.json"
+  },
+  "onboard_t01": {
+    "label": "t01_title_total",
+    "db": "data/imports/onboard_t01.db",
+    "metadata": "data/imports/onboard_t01-metadata.json"
+  },
+  "onboard_t02": {
+    "label": "t02_currency",
+    "db": "data/imports/onboard_t02.db",
+    "metadata": "data/imports/onboard_t02-metadata.json"
+  },
+  "onboard_t03": {
+    "label": "t03_percent",
+    "db": "data/imports/onboard_t03.db",
+    "metadata": "data/imports/onboard_t03-metadata.json"
+  },
+  "onboard_t04": {
+    "label": "t04_merged",
+    "db": "data/imports/onboard_t04.db",
+    "metadata": "data/imports/onboard_t04-metadata.json"
+  },
+  "onboard_t05": {
+    "label": "t05_bad_names",
+    "db": "data/imports/onboard_t05.db",
+    "metadata": "data/imports/onboard_t05-metadata.json"
+  },
+  "onboard_t06": {
+    "label": "t06_no_status",
+    "db": "data/imports/onboard_t06.db",
+    "metadata": "data/imports/onboard_t06-metadata.json"
+  },
+  "onboard_t07": {
+    "label": "t07_item_grain",
+    "db": "data/imports/onboard_t07.db",
+    "metadata": "data/imports/onboard_t07-metadata.json"
+  },
+  "onboard_t08": {
+    "label": "t08_english",
+    "db": "data/imports/onboard_t08.db",
+    "metadata": "data/imports/onboard_t08-metadata.json"
+  },
+  "onboard_t09": {
+    "label": "t09_multi_sheet",
+    "db": "data/imports/onboard_t09.db",
+    "metadata": "data/imports/onboard_t09-metadata.json"
+  },
+  "onboard_t10": {
+    "label": "t10_blank_rows",
+    "db": "data/imports/onboard_t10.db",
+    "metadata": "data/imports/onboard_t10-metadata.json"
   }
 }

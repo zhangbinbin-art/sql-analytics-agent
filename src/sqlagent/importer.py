@@ -270,7 +270,8 @@ def _pick(columns: list[str], hints) -> str | None:
     return None
 
 
-MONEY_WORDS = ("金额", "费", "收入", "销售额", "价格", "单价", "amount", "price", "revenue", "total", "gmv")
+MONEY_WORDS = ("金额", "费", "收入", "销售额", "价格", "单价", "价", "额",
+                "amount", "price", "revenue", "total", "gmv", "fee", "charge")
 MONEY_EXCLUDE = ("优惠", "折扣", "discount", "运费", "shipping", "服务费", "service",
                  "退款", "refund", "实付", "paid", "税", "tax", "成本", "cost")
 ID_EXTRA = ("编号", "id", "序号")

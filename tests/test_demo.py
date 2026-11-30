@@ -470,6 +470,21 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
         check("写回后标记 confirmed", saved.get("confirmed") is True)
         check("旧推断规则被替换", "旧规则（自动推断）" not in saved["rules"])
         check("写回后 checks 生效", saved["checks"]["sales_amount_column"] == "实付金额")
+
+    # 金额列单字匹配：原价/总额 这类也能识别
+    import sqlite3 as _sqlite3
+    price_db = tmp_dir / "price.db"
+    if price_db.exists():
+        price_db.unlink()
+    conn = _sqlite3.connect(price_db)
+    conn.execute("CREATE TABLE t (订单号 TEXT, 日期 TEXT, 原价 REAL, 折扣率 REAL)")
+    conn.execute("INSERT INTO t VALUES ('A', '2026-01-01', 200, 12.5)")
+    conn.commit()
+    conn.close()
+    price_draft = build_draft(price_db, "t")
+    check("原价可识别为营收列", price_draft["revenue_column"] == "原价",
+          price_draft["revenue_column"])
+
     for leftover in tmp_dir.glob("*"):
         try:
             leftover.unlink()

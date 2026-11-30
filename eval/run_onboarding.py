@@ -109,6 +109,14 @@ def main() -> int:
     parser.add_argument("--no-confirm", action="store_true", help="只测未确认路径")
     args = parser.parse_args()
 
+    # 评测需要在「干净词典」下进行：词典记忆会让结果不可复现
+    import shutil
+    dict_path = ROOT / "data" / "field_dictionary.json"
+    backup = dict_path.with_suffix(".json.bak")
+    if dict_path.exists():
+        shutil.copy2(dict_path, backup)
+        dict_path.unlink()
+
     cases = json.loads((ONBOARD / "cases.json").read_text(encoding="utf-8"))
     results = []
     print(f"\n新表接入评测 · {len(cases)} 张表\n")
@@ -145,6 +153,10 @@ def main() -> int:
         "clean_rate": clean_rate, "field_rate": field_rate,
         "before_rate": before_rate, "after_rate": after_rate},
         "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
+    if backup.exists():
+        shutil.copy2(backup, dict_path)
+        backup.unlink()
+    print("（词典已从干净状态开始，评测后恢复）")
     print(f"报告：{out}")
     return 0
 
