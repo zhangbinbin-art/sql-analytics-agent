@@ -534,6 +534,36 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
     check("电商类按实付计营收", ecom_draft["revenue_column"] == "实付金额"
           and ecom_draft["revenue_basis"] == "net", ecom_draft["revenue_column"])
 
+
+    # 时间戳归一化
+    from sqlagent.cleaner import clean_rows, normalize_date
+    check("时间戳归一化", normalize_date("2026-01-02 10:00") == "2026-01-02")
+    check("斜杠时间戳归一化", normalize_date("2026/1/2 14:30") == "2026-01-02")
+    check("点分隔归一化", normalize_date("2026.01.02") == "2026-01-02")
+    check("中文日期带时间", normalize_date("2026年1月2日 14:30") == "2026-01-02")
+    check("非法日期返回 None", normalize_date("2026-02-30") is None)
+    check("普通文本返回 None", normalize_date("不是日期") is None)
+
+    ts_rows = [["日期", "金额"], ["2026/1/2 14:30", 100], ["2026.01.03", 200],
+               ["2026-02-30", 300]]
+    ts_clean, ts_report = clean_rows(ts_rows, "ts")
+    check("时间戳清洗后是纯日期", ts_clean[1][0] == "2026-01-02" and ts_clean[2][0] == "2026-01-03")
+    check("非法日期进日志", "2026-02-30" in ts_report.unparsed_dates, str(ts_report.unparsed_dates))
+
+    # 按取值识别日期列（列名不含日期词）
+    import sqlite3 as _sq3
+    date_db = tmp_dir / "datecol.db"
+    if date_db.exists():
+        date_db.unlink()
+    conn = _sq3.connect(date_db)
+    conn.execute("CREATE TABLE t (单号 TEXT, 业务时间 TEXT, 金额 REAL)")
+    conn.execute("INSERT INTO t VALUES ('A', '2026-04-01 10:00', 100)")
+    conn.execute("INSERT INTO t VALUES ('B', '2026/4/2 14:30', 200)")
+    conn.commit()
+    conn.close()
+    date_draft = build_draft(date_db, "t")
+    check("按取值识别归期列", date_draft["time_field"] == "业务时间", date_draft["time_field"])
+
     for leftover in tmp_dir.glob("*"):
         try:
             leftover.unlink()

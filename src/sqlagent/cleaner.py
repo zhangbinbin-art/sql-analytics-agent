@@ -28,6 +28,7 @@ class CleanReport:
     converted_cells: int = 0
     filled_cells: int = 0
     warnings: list[str] = field(default_factory=list)
+    unparsed_dates: list[str] = field(default_factory=list)
     before: list[list] = field(default_factory=list)
     after: list[list] = field(default_factory=list)
 
@@ -43,6 +44,7 @@ class CleanReport:
             "converted_cells": self.converted_cells,
             "filled_cells": self.filled_cells,
             "warnings": self.warnings,
+            "unparsed_dates": self.unparsed_dates[:10],
             "before": self.before, "after": self.after,
             "changed": self.changed,
         }
@@ -118,20 +120,53 @@ def clean_number(value):
 
 
 DATE_PATTERN = re.compile(r"^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$")
+TIME_SPLIT = re.compile(r"[ T]")
+
+
+def normalize_date(value):
+    """把各种日期/时间戳写法统一成 YYYY-MM-DD。
+
+    支持：2026-01-02、2026/1/2、2026.01.02、2026年1月2日，
+    以及带时间的形式（2026-01-02 10:00、2026/1/2 14:30、2026-01-02T10:00:00）。
+    时分秒只用于排序展示，归期按日期比较；解析失败返回 None。
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    for symbol in ("¥", "￥", "$", "€", "£", "%"):
+        text = text.replace(symbol, "")
+    text = text.strip()
+    # 时间戳：只取日期部分（空格或 T 分隔）
+    head = TIME_SPLIT.split(text, maxsplit=1)[0]
+    match = DATE_PATTERN.match(head)
+    if not match:
+        return None
+    year, month, day = (int(part) for part in match.groups())
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return None
+    try:
+        from datetime import date as _date
+        return _date(year, month, day).isoformat()     # 同时校验 2 月 30 日这类非法日期
+    except ValueError:
+        return None
 
 
 def clean_date(value):
-    """把 2026/1/2、2026.1.2、2026年1月2日 统一成 2026-01-02；不是日期就原样返回。"""
-    if not isinstance(value, str):
-        return value
+    """兼容旧接口：能归一化就返回新值，否则原样返回。"""
+    normalized = normalize_date(value)
+    return normalized if normalized is not None else value
+
+
+def _looks_like_broken_date(value: str) -> bool:
+    """看起来像日期但解析不了的值（用于日志，不要静默丢弃）。"""
     text = value.strip()
-    match = DATE_PATTERN.match(text)
-    if not match:
-        return value
-    year, month, day = (int(part) for part in match.groups())
-    if not (1 <= month <= 12 and 1 <= day <= 31):
-        return value
-    return f"{year:04d}-{month:02d}-{day:02d}"
+    if len(text) < 6:
+        return False
+    has_sep = any(sep in text for sep in ("-", "/", ".", "年"))
+    has_digits = sum(ch.isdigit() for ch in text) >= 4
+    return has_sep and has_digits
 
 
 def _is_total_row(row: list) -> bool:
@@ -208,14 +243,21 @@ def clean_rows(rows: list[list], sheet: str = "") -> tuple[list[list], CleanRepo
                 row[c_index] = converted
                 report.converted_cells += 1
 
-    # 5) 日期归一化（2026/1/2 → 2026-01-02），否则时间范围过滤会全部落空
+    # 5) 日期归一化（2026/1/2 14:30 → 2026-01-02），否则时间范围过滤会全部落空
     for row in kept[1:]:
         for c_index, cell in enumerate(row):
-            if isinstance(cell, str):
-                normalized = clean_date(cell)
-                if normalized != cell:          # 按值比较，已是标准格式的不算改动
+            if not isinstance(cell, str):
+                continue
+            normalized = normalize_date(cell)
+            if normalized is not None:
+                if normalized != cell:
                     row[c_index] = normalized
                     report.converted_cells += 1
+            elif _looks_like_broken_date(cell):
+                report.unparsed_dates.append(cell)
+    if report.unparsed_dates:
+        report.warnings.append(
+            f"{len(report.unparsed_dates)} 个日期无法解析，已保留原值：{report.unparsed_dates[:3]}")
 
     report.after = [list(r) for r in kept[:5]]
     return kept, report

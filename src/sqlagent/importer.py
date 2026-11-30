@@ -281,6 +281,25 @@ def _numeric_columns(conn, table: str, columns: list[dict]) -> list[str]:
     return [c["name"] for c in columns if c["type"] in ("INTEGER", "REAL")]
 
 
+def _date_like_columns(conn, table: str, names: list[str], sample: int = 50) -> list[str]:
+    """按取值（而不是列名）判定哪些列是日期列：归一化成功率 >= 80%。"""
+    from .cleaner import normalize_date
+    out = []
+    for col in names:
+        try:
+            values = [str(r[0]) for r in conn.execute(
+                f'SELECT "{col}" FROM "{table}" WHERE "{col}" IS NOT NULL LIMIT ?',
+                (sample,)).fetchall()]
+        except sqlite3.Error:
+            continue
+        if not values:
+            continue
+        ok = sum(1 for v in values if normalize_date(v) is not None)
+        if ok / len(values) >= 0.8:
+            out.append(col)
+    return out
+
+
 def _choose_revenue(names: list[str], numeric: list[str], total):
     """营收列选择的唯一入口：导入(infer_rules)与确认卡片(build_draft)共用。
 
@@ -379,7 +398,8 @@ def infer_rules(conn, table: str, columns: list[dict]):
     if discount and base_amount and discount != base_amount:
         rules.append(f"优惠率 = SUM({discount}) / SUM({base_amount})（自动推断）。")
     if date_col:
-        rules.append("时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日（自动推断）。")
+        rules.append("时间范围一律左闭右开：>= 起始日 AND < 次日/次月 1 日（自动推断）。"
+                     "归期列已归一化为 YYYY-MM-DD；若列里仍有时间戳，过滤时用 date(列) 包裹。")
         rules.append("排名类问题返回全部结果；只有题面写 Top N 才 LIMIT（自动推断）。")
 
     checks = {}
@@ -650,7 +670,9 @@ def build_draft(db_path: Path, table: str) -> dict:
             for value in values:
                 status_map[_classify_status(value)].append(value)
 
-        date_cols = [c for c in names if any(w in c.lower() for w in DATE_HINTS)]
+        hint_dates = [c for c in names if any(w in c.lower() for w in DATE_HINTS)]
+        value_dates = _date_like_columns(conn, table, [c for c in names if c not in hint_dates])
+        date_cols = hint_dates + value_dates
         if dict_time and dict_time not in date_cols:
             date_cols.insert(0, dict_time)
         dimensions = [c for c in text_cols
@@ -787,7 +809,8 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
                          "（SQLite 整数相除会截断，必须乘 1.0）。")
     if time_field:
         rules.append(f"归期字段是 {time_field}；时间范围一律左闭右开："
-                     ">= 起始日 AND < 次日/次月 1 日。")
+                     ">= 起始日 AND < 次日/次月 1 日。"
+                     "日期已归一化为 YYYY-MM-DD；若该列含时间戳，过滤时用 date(列) 包裹。")
     rules.append("所有汇总/计数/件数类指标沿用销售额的状态过滤。")
     rules.append("排名类问题返回全部结果；只有题面写 Top N 才 LIMIT。")
 
