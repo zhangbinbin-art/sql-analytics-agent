@@ -205,10 +205,31 @@ class SqlAgent:
 
                 answer.raw = raw
 
-                # 模型明确说「数据不支持」——这是正确行为，不要再用别的指标凑答案
+                # 模型明确说「数据不支持」：先按「偶发拒答」重试，最多 2 次（微调提示词）。
+                # 重试仍拒答才采纳，并且给友好降级文案，而不是把模型原话丢给用户。
                 if "NOT_SUPPORTED" in raw.upper():
+                    refusal_attempts = getattr(answer, "_refusals", 0) + 1
+                    answer._refusals = refusal_attempts
+                    # 只在「问题里的指标确实在 schema 里有定义」时才怀疑是偶发拒答并重试；
+                    # 真缺字段（如营销 ROI 缺广告花费）一次就采纳，避免浪费调用。
+                    suspicious = bool(self.catalog.match_metrics(question))
+                    if suspicious and refusal_attempts <= 2:
+                        if tracer:
+                            tracer.log("refusal_retry", attempt=refusal_attempts,
+                                       message=raw.strip()[:120])
+                        prompt = build_repair_prompt(
+                            question, raw.strip()[:600],
+                            "上一次你判断数据不支持。请重新核对 schema：如果所需字段确实存在，"
+                            "请直接生成 SQL；只有确认字段/表不存在时才再次输出 NOT_SUPPORTED。",
+                            self.catalog, tables)
+                        continue
                     answer.unsupported = True
-                    answer.summary = _clean_unsupported(raw)
+                    answer.summary = (
+                        "这个问题的数据条件我暂时无法确认（已自动重试 2 次）。\n"
+                        f"模型给出的理由：{_clean_unsupported(raw)}\n"
+                        "建议：换一种问法，或在「口径确认」里补齐相关字段后再试。")
+                    if tracer:
+                        tracer.log("unsupported", attempts=refusal_attempts)
                     return self._finish(answer, started)
 
                 try:

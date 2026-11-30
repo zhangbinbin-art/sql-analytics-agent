@@ -24,3 +24,6 @@ data/imports/
 
 # pip 临时目录
 .tmpinstall/
+data/templates.json
+data/sessions.json
+data/field_dictionary.json

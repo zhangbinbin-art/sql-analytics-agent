@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Trace 回放 · Text-to-SQL Agent</title>
+<style>
+  :root { --bg:#0f1420; --panel:#161c2b; --line:#26304a; --ink:#e6ebf5; --muted:#8fa0bb; --accent:#5b8cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 -apple-system,"Segoe UI",sans-serif; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12.5px; margin-bottom:18px; }
+  .bar { display:flex; gap:10px; margin-bottom:16px; }
+  .bar input { flex:1; background:var(--panel); border:1px solid var(--line); color:var(--ink);
+    border-radius:8px; padding:8px 12px; font-size:14px; }
+  .bar button, .bar a { background:var(--accent); color:#fff; border:0; border-radius:8px;
+    padding:8px 16px; font-size:14px; cursor:pointer; text-decoration:none; }
+  .layout { display:grid; grid-template-columns: 1.1fr 1.4fr; gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .item { padding:10px 12px; border-radius:8px; cursor:pointer; border:1px solid transparent; }
+  .item:hover { background:#1b2334; }
+  .item.active { border-color:var(--accent); background:#1b2334; }
+  .q { font-size:13.5px; margin-bottom:2px; }
+  .meta { color:var(--muted); font-size:12px; }
+  .ev { padding:8px 10px; border-left:2px solid var(--line); margin:6px 0; }
+  .ev .step { color:var(--accent); font-size:12.5px; margin-right:8px; }
+  .ev .t { color:var(--muted); font-size:12px; margin-right:8px; }
+  .ev pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font-size:12.5px; color:#bcd0ee; }
+  .empty { color:var(--muted); padding:20px; text-align:center; }
+</style>
+</head>
+<body>
+  <h1>Trace 回放</h1>
+  <div class="sub">按问题 / 表名 / 时间检索；左侧列表，右侧事件时间轴。数据来自 <code>traces/*.jsonl</code>。</div>
+
+  <div class="bar">
+    <input id="q" placeholder="搜索：问题关键词、trace id、表名…">
+    <button id="search">搜索</button>
+    <a href="/">返回问数</a>
+  </div>
+
+  <div class="layout">
+    <div class="card" id="list"><div class="empty">加载中…</div></div>
+    <div class="card" id="detail"><div class="empty">选择左侧一条 trace 查看详情</div></div>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function loadList(query) {
+  const res = await fetch("/api/traces?limit=100&q=" + encodeURIComponent(query || ""));
+  const data = await res.json();
+  const items = data.items || [];
+  if (!items.length) { $("list").innerHTML = `<div class="empty">没有匹配的 trace</div>`; return; }
+  $("list").innerHTML = items.map(it => `
+    <div class="item" data-id="${esc(it.id)}">
+      <div class="q">${esc(it.question || "(无问题)")}</div>
+      <div class="meta">${esc(it.modified)} · ${esc(it.status || "-")} · ${it.events} 个事件${it.source ? " · " + esc(it.source) : ""}</div>
+    </div>`).join("");
+  document.querySelectorAll(".item").forEach(el => {
+    el.onclick = () => {
+      document.querySelectorAll(".item").forEach(x => x.classList.remove("active"));
+      el.classList.add("active");
+      loadDetail(el.dataset.id);
+    };
+  });
+}
+
+async function loadDetail(id) {
+  const res = await fetch("/api/trace?id=" + encodeURIComponent(id));
+  const data = await res.json();
+  if (!data.ok) { $("detail").innerHTML = `<div class="empty">${esc(data.error)}</div>`; return; }
+  const rows = data.events.map(ev => {
+    const step = ev.step || "?";
+    const t = ev.t != null ? ev.t.toFixed(2) + "s" : "";
+    const body = Object.entries(ev)
+      .filter(([k]) => !["step", "t"].includes(k))
+      .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+      .join("\n");
+    return `<div class="ev"><span class="step">${esc(step)}</span><span class="t">${t}</span>
+      ${body ? `<pre>${esc(body)}</pre>` : ""}</div>`;
+  }).join("");
+  $("detail").innerHTML = `<h3 style="margin-top:0">${esc(id)}</h3>${rows}`;
+}
+
+$("search").onclick = () => loadList($("q").value.trim());
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") loadList($("q").value.trim()); });
+loadList("");
+</script>
+</body>
+</html>

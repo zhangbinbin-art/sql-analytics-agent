@@ -69,6 +69,13 @@ def _import(path_str: str, source: str | None, table_prefix: str = "") -> int:
     if not result.reused and result.rules_count == 0:
         print("\n提示：这个库还没有业务口径（rules 为空），模型只能靠列名猜。")
         print(f"     补规则：{result.metadata_path}")
+    for report in getattr(result, "cleaning", []):
+        if report.get("changed"):
+            print(f"\n清洗「{report['sheet']}」：表头第 {report['header_row'] + 1} 行，"
+                  f"删除 {report['removed_rows']} 行合计，转换 {report['converted_cells']} 个数值，"
+                  f"补全 {report['filled_cells']} 个合并单元格")
+            for warning in report.get("warnings", []):
+                print(f"   - {warning}")
     print(f"\n数据库：{result.db_path}")
     print(f"元数据：{result.metadata_path}")
     print("\n下一步：")

@@ -83,6 +83,10 @@ python run.py --source shop_q3 --serve
 | 语义缓存 | `cache.py` | 相似问题复用 SQL，命中 0 token |
 | 图表 / 诊断 | `chart.py` / `advice.py` | 折线/条形/饼图；空结果给具体改法 |
 | 表格导入 | `importer.py` | CSV / xlsx（标准库解析），导入即用 |
+| 上传清洗 | `cleaner.py` | 表头探测、合计行剔除、¥/千分位/百分比转数值、合并单元格补全 |
+| 口径模板 | `templates.py` | 确认好的口径存模板，新表一键预填充（仍需人工确认） |
+| 会话上下文 | `session.py` | 只继承指标/时间/维度，追问自动补维度，不堆历史 |
+| Trace 网页 | `/trace` | 按关键词检索、在线查看每一步事件 |
 | 留痕 / 回放 | `trace.py` / `--replay` | 每次提问一份 JSONL，可逐步回放 |
 
 ## 评估 · 稳定性 · 回放

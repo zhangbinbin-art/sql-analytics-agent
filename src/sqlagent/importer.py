@@ -37,6 +37,7 @@ class ImportResult:
     tables: list[dict] = field(default_factory=list)
     rules_count: int = 0
     reused: bool = False
+    cleaning: list[dict] = field(default_factory=list)
 
     @property
     def rows(self) -> int:
@@ -380,7 +381,8 @@ def infer_rules(conn, table: str, columns: list[dict]):
 
 
 def import_file(path: Path, source: str | None = None, title: str | None = None,
-                register: bool = True, table_prefix: str = "") -> ImportResult:
+                register: bool = True, table_prefix: str = "",
+                auto_clean: bool = True) -> ImportResult:
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".csv":
@@ -406,6 +408,12 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
                          **{k: v for k, v in info.items() if k != "rows"}}
                         for name, info in meta.get("tables", {}).items()],
                 rules_count=len(meta["rules"]), reused=True)
+
+    cleaning_reports: list[dict] = []
+    if auto_clean:
+        from .cleaner import clean_sheets
+        sheets, reports = clean_sheets(sheets)
+        cleaning_reports = [r.to_dict() for r in reports]
 
     source_id = _safe_name(source or path.stem, "dataset")
     IMPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -481,7 +489,7 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
 
     return ImportResult(source=source_id, db_path=db_path,
                         metadata_path=metadata_path, tables=tables_meta,
-                        rules_count=len(payload["rules"]))
+                        rules_count=len(payload["rules"]), cleaning=cleaning_reports)
 
 
 
@@ -516,11 +524,20 @@ def build_draft(db_path: Path, table: str) -> dict:
             except sqlite3.Error:
                 return 0
 
+        from .fields import lookup as _lookup
+
         amounts = []
         for col in numeric:
             low = col.lower()
             if any(w in low for w in MONEY_WORDS) and not any(w in low for w in MONEY_EXCLUDE):
                 amounts.append({"name": col, "total": round(float(total(col)), 2)})
+        # 词典是「兜底」：只在列名推断不出候选时，才复用人工绑定过的同名列。
+        # 这样不会让词典覆盖掉本来就很明确的列名。
+        dict_revenue = next((c for c in names if _lookup(c) == "revenue"), "")
+        dict_status = next((c for c in names if _lookup(c) == "status"), "")
+        dict_time = next((c for c in names if _lookup(c) == "time"), "")
+        dict_grain = next((c for c in names if _lookup(c) == "grain"), "")
+
         amounts.sort(key=lambda x: -x["total"])
         revenue = amounts[0]["name"] if amounts else ""
 
@@ -550,7 +567,9 @@ def build_draft(db_path: Path, table: str) -> dict:
         # 状态枚举推断（只是默认值，用户在卡片里可随意改）
         # 计入销售：仅白名单里的终态；排除：待* / 取消 / 退款 / 未到店 / 缺货 / 作废 / 关闭
         # 单列：不再自动分配，留给用户手动归类
-        status_col = _pick(names, STATUS_HINTS) or ""
+        status_col = _pick(names, STATUS_HINTS) or dict_status or ""
+        if not amounts and dict_revenue:
+            revenue = dict_revenue
         status_map = {"计入销售": [], "排除": [], "单列": []}
         if status_col:
             values = [str(r[0]) for r in conn.execute(
@@ -559,12 +578,14 @@ def build_draft(db_path: Path, table: str) -> dict:
                 status_map[_classify_status(value)].append(value)
 
         date_cols = [c for c in names if any(w in c.lower() for w in DATE_HINTS)]
+        if dict_time and dict_time not in date_cols:
+            date_cols.insert(0, dict_time)
         dimensions = [c for c in text_cols
                       if any(w in c for w in DIMENSION_HINTS)
                       or 0 < conn.execute(
                           f'SELECT COUNT(DISTINCT "{c}") FROM "{table}"').fetchone()[0] <= 50]
 
-        grain_key = _pick(names, ID_HINTS) or _pick(names, ID_EXTRA) or ""
+        grain_key = _pick(names, ID_HINTS) or _pick(names, ID_EXTRA) or dict_grain or ""
         # 粒度判定：行数 / 去重键数 > 1.2 视为明细表（一单多行），否则按订单表处理。
         # 用 1.2 而不是 1.0，是为了容忍少量重复行带来的噪声。
         granularity = "order"
@@ -584,6 +605,8 @@ def build_draft(db_path: Path, table: str) -> dict:
             "time_candidates": date_cols,
             "time_field": _guess_time_field(date_cols),
             "dimension_columns": dimensions[:8],
+            "numeric_columns": numeric,
+            "manual_mode": not amounts,
             "granularity": granularity,
             "grain_key": grain_key,
             "grain_candidates": [c for c in names if c in (grain_key,) or any(
@@ -714,6 +737,11 @@ def apply_draft(metadata_path: Path, fields: dict) -> dict:
     meta["metrics"] = metrics
     meta["confirmed"] = True
     metadata_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        from .fields import remember_fields
+        remember_fields(fields)          # 人工绑定写进词典，下次同名列自动复用
+    except Exception:
+        pass
     return {"rules": rules, "checks": checks, "metrics": metrics}
 
 

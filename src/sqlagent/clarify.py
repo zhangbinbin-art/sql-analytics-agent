@@ -79,6 +79,55 @@ def _metrics_in(question: str, catalog: Catalog) -> list:
             if any(alias.lower() in lowered for alias in m.aliases)]
 
 
+
+
+# ---------------------------------------------------------------------------
+# 结构化澄清：先看 schema + 口径配置，判断"缺什么"是否真的必须问
+# ---------------------------------------------------------------------------
+
+_NUMBER_WORDS = ("多少", "几", "合计", "总数", "一共", "总计", "是多少")
+# 常见的指标词：出现这些词就不算"没说指标"，不追问
+_METRIC_WORDS = ("金额", "收入", "营收", "销量", "订单", "客单", "退款", "优惠", "折扣",
+                 "间夜", "件数", "数量", "人数", "用户数", "占比", "率")
+
+
+def structural(question: str, catalog: Catalog) -> Clarification | None:
+    """基于 schema 的结构化校验；只返回「必须澄清」的情形。
+
+    可选补充（比如没指定拆分维度）不追问——默认给总数，用户不满意再补。
+    """
+    metrics = catalog.match_metrics(question)
+    wants_number = any(word in question for word in _NUMBER_WORDS)
+    mentions_table = any(table.name.lower() in question.lower()
+                         for table in catalog.tables.values())
+    mentions_column = any(column.name.lower() in question.lower()
+                          for table in catalog.tables.values()
+                          for column in table.columns)
+    mentions_metric_word = any(word in question for word in _METRIC_WORDS)
+
+    # 必须澄清：问了一个数值，但既没说指标，也没提任何表/列
+    if (wants_number and not metrics and not mentions_table
+            and not mentions_column and not mentions_metric_word):
+        options = [Option(m.name, f"（统计 {m.name}）") for m in catalog.metrics[:3]]
+        if options:
+            return Clarification(
+                topic="metric",
+                question="你想看哪个指标？",
+                options=options,
+            )
+    return None
+
+
+def optional_hints(question: str, catalog: Catalog) -> list[str]:
+    """可选补充项：不追问，只作为提示返回。"""
+    hints = []
+    if not any(word in question for word in ("各", "按", "分别", "分", "每")):
+        hints.append("未指定拆分维度，默认给总数")
+    if not any(word in question.lower() for word in ("年", "月", "季", "周", "日期", "today")):
+        hints.append("未指定时间范围，默认按全量数据")
+    return hints
+
+
 def detect(question: str, catalog: Catalog) -> Clarification | None:
     q = question.strip()
     lowered = q.lower()

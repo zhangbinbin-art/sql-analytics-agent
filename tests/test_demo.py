@@ -543,6 +543,163 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
             pass
 
 
+    # 多表 JOIN：所有参与表的条件都要合并回显
+    from sqlagent.basis import describe_basis as _describe
+    join_sql = ("SELECT s.site_name, COUNT(DISTINCT r.order_id) FROM fact_refund r "
+                "JOIN fact_order o ON o.order_id = r.order_id JOIN dim_site s ON s.site_id = o.site_id "
+                "WHERE r.refund_at >= '2026-01-01' AND r.refund_at < '2027-01-01' "
+                "AND o.status <> 'cancelled' AND o.order_date >= '2026-01-01'")
+    join_text = _describe(join_sql, catalog, "2026 各站点退款订单数")
+    check("多表回显包含退款表", "fact_refund." in join_text, join_text)
+    check("多表回显包含订单表", "fact_order." in join_text, join_text)
+
+
+def test_cleaner(cfg, catalog, index) -> None:
+    """上传预处理：表头探测、合计行、货币/百分比、合并单元格。"""
+    print("\n14. 上传清洗")
+    from sqlagent.cleaner import clean_number, clean_rows, detect_header
+
+    rows = [
+        ["某某公司 2026 年销售明细"],
+        ["订单号", "门店", "金额", "占比"],
+        ["A1", "甲店", "¥1,234.50", "12.5%"],
+        ["A2", None, "2,000", "30%"],
+        ["合计", None, "3234.5", "42.5%"],
+    ]
+    cleaned, report = clean_rows(rows, "销售")
+    check("表头探测跳过标题行", report.header_row == 1 and cleaned[0][0] == "订单号")
+    check("合计行被剔除", any("合计" in str(r[0]) for r in cleaned) is False)
+    check("货币与千分位转数值", cleaned[1][2] == 1234.5 and cleaned[2][2] == 2000)
+    check("百分比转数值", cleaned[1][3] == 12.5)
+    check("合并单元格补全", cleaned[2][1] == "甲店")
+    check("报告记录变更", report.changed and report.converted_cells >= 3)
+
+    check("纯数字原样", clean_number(120) == 120)
+    check("负数括号", clean_number("(1,200)") == -1200)
+    check("非数字不变", clean_number("甲店") == "甲店")
+
+    # 干净表不应被改动
+    clean_table = [["日期", "金额"], ["2026-01-01", 100], ["2026-01-02", 200]]
+    _, clean_report = clean_rows(clean_table, "干净")
+    check("干净表零改动", not clean_report.changed)
+
+    check("表头探测取首行（无标题时）", detect_header(clean_table) == 0)
+
+
+def test_templates(cfg, catalog, index) -> None:
+    """口径模板：保存、列出、预填充、删除。"""
+    print("\n15. 口径模板")
+    from sqlagent.templates import (apply_to_draft, delete_template, list_templates,
+                                    save_template)
+
+    fields = {"revenue_column": "实付金额", "excluded_revenue_columns": ["运费"],
+              "status_column": "状态", "status_values": {"计入销售": ["已完成"], "排除": ["已取消"]},
+              "time_field": "下单日期", "granularity": "item", "grain_key": "订单号"}
+    save_template("单元测试模板", fields)
+    check("模板已保存", "单元测试模板" in list_templates())
+
+    draft = {"table": "t", "revenue_column": "金额", "granularity": "order"}
+    merged = apply_to_draft(draft, "单元测试模板")
+    check("模板覆盖营收列", merged["revenue_column"] == "实付金额")
+    check("模板覆盖粒度", merged["granularity"] == "item")
+    check("模板不动表名", merged["table"] == "t")
+    check("未知模板不改动", apply_to_draft(draft, "不存在的模板") == draft)
+
+    check("模板可删除", delete_template("单元测试模板") is True)
+    check("删除后不存在", "单元测试模板" not in list_templates())
+
+
+def test_traceview(cfg, catalog, index) -> None:
+    """Trace 检索：列表、摘要、按关键词过滤、读取详情。"""
+    print("\n16. Trace 检索")
+    from sqlagent.traceview import list_traces, load_trace
+
+    items = list_traces(limit=5)
+    check("能列出 trace", isinstance(items, list))
+    if items:
+        first = items[0]
+        check("摘要含 id 与事件数", bool(first["id"]) and first["events"] > 0)
+        check("摘要含时间", len(first["modified"]) == 19)
+        detail = load_trace(first["id"])
+        check("能读取详情", detail and detail["events"][0].get("step") == "start")
+        filtered = list_traces(query="不存在的关键词xyz", limit=5)
+        check("关键词过滤生效", filtered == [])
+
+
+def test_field_dictionary(cfg, catalog, index) -> None:
+    """字段词典：人工绑定后，同名列在别的表里也能自动识别。"""
+    print("\n17. 字段词典")
+    import sqlite3
+    from pathlib import Path as P
+
+    from sqlagent.fields import all_fields, remember
+    from sqlagent.importer import build_draft
+
+    tmp = P("data") / ".tmp_dict_test"
+    tmp.mkdir(parents=True, exist_ok=True)
+    db = tmp / "dict.db"
+    if db.exists():
+        db.unlink()
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE t (单号 TEXT, 日期 TEXT, 数值 REAL, 标记 TEXT)")
+    conn.execute("INSERT INTO t VALUES ('A', '2026-01-01', 100, 'Y')")
+    conn.commit()
+    conn.close()
+
+    plain = build_draft(db, "t")
+    check("无语义列名时进入手动模式", plain["manual_mode"] is True)
+    check("列出全部数值列", "数值" in plain["numeric_columns"])
+
+    remember("数值", "revenue")
+    after = build_draft(db, "t")
+    check("词典生效后自动识别营收列", after["revenue_column"] == "数值", after["revenue_column"])
+    check("词典已持久化", all_fields().get("数值") == "revenue")
+
+    for leftover in tmp.glob("*"):
+        try:
+            leftover.unlink()
+        except OSError:
+            pass
+
+
+def test_session(cfg, catalog, index) -> None:
+    """会话上下文：只继承指标/时间/维度，不堆积历史。"""
+    print("\n18. 会话上下文")
+    from sqlagent.session import context_hint, extract_from_sql, get, save
+
+    prev = {"metric": "GMV", "time_range": "2026-01-01 ~ 2026-07-01",
+            "dimensions": ["channel"]}
+    hint = context_hint(prev, "再按会员分层")
+    check("追问继承指标", "GMV" in hint, hint)
+    check("追问继承时间", "2026-01-01" in hint, hint)
+    check("追问提示追加维度", "追加新维度" in hint, hint)
+    check("新问题带自己的时间则不继承", context_hint(prev, "2025 年各渠道 GMV") == "")
+    check("无上下文返回空", context_hint({}, "随便问问") == "")
+
+    extracted = extract_from_sql(
+        "SELECT city, SUM(x) FROM t WHERE d>='2026-01-01' AND d<'2026-07-01' "
+        "GROUP BY city ORDER BY 2 DESC")
+    check("抽取时间范围", extracted["time_range"] == "2026-01-01 ~ 2026-07-01")
+    check("抽取分组维度", extracted["dimensions"] == ["city"])
+
+    save("unit-test-session", {"metric": "GMV"})
+    check("会话可持久化", get("unit-test-session").get("metric") == "GMV")
+
+
+def test_structural_clarify(cfg, catalog, index) -> None:
+    """结构化澄清：只问必须问的，可选补充不打断。"""
+    print("\n19. 结构化澄清")
+    from sqlagent.clarify import optional_hints, structural
+
+    check("没指标只问数值 -> 必须澄清", structural("一共多少？", catalog) is not None)
+    check("有指标 -> 不追问", structural("各渠道的 GMV 是多少？", catalog) is None)
+    check("提到列名 -> 不追问", structural("2026 年的订单金额是多少？", catalog) is None)
+
+    hints = optional_hints("GMV 是多少", catalog)
+    check("可选提示包含维度", any("维度" in h for h in hints), str(hints))
+    check("可选提示不阻断", isinstance(hints, list))
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -568,6 +725,12 @@ def main() -> int:
     test_granularity(cfg, catalog, index)
     test_basis(cfg, catalog, index)
     test_metadata_confirm(cfg, catalog, index)
+    test_cleaner(cfg, catalog, index)
+    test_templates(cfg, catalog, index)
+    test_traceview(cfg, catalog, index)
+    test_field_dictionary(cfg, catalog, index)
+    test_session(cfg, catalog, index)
+    test_structural_clarify(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

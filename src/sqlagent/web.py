@@ -103,8 +103,34 @@ class Handler(BaseHTTPRequestHandler):
             from .config import load_sources
             self._json(200, {"ok": True, "sources": load_sources(),
                              "current": self.agent.cfg.source if self.agent else ""})
+        elif self.path in ("/trace", "/trace.html"):
+            page = ROOT / "web" / "trace.html"
+            if page.exists():
+                self._send(200, page.read_bytes(), "text/html; charset=utf-8")
+            else:
+                self._send(404, b"missing web/trace.html", "text/plain; charset=utf-8")
+        elif self.path.startswith("/api/traces"):
+            from urllib.parse import parse_qs, urlparse
+            from .traceview import list_traces
+            query = parse_qs(urlparse(self.path).query)
+            q = (query.get("q") or [""])[0]
+            limit = int((query.get("limit") or ["50"])[0] or 50)
+            self._json(200, {"ok": True, "items": list_traces(q, limit=min(limit, 200))})
+        elif self.path.startswith("/api/trace?"):
+            from urllib.parse import parse_qs, urlparse
+            from .traceview import load_trace
+            query = parse_qs(urlparse(self.path).query)
+            trace_id = (query.get("id") or [""])[0]
+            data = load_trace(trace_id)
+            if data is None:
+                self._json(404, {"ok": False, "error": "trace 不存在"})
+            else:
+                self._json(200, {"ok": True, **data})
         elif self.path.startswith("/api/draft"):
             self._draft()
+        elif self.path.startswith("/api/templates"):
+            from .templates import list_templates
+            self._json(200, {"ok": True, "templates": list_templates()})
         elif self.path == "/api/health":
             self._json(200, {"ok": True,
                              "model": self.agent.llm.name if self.agent else "",
@@ -126,6 +152,10 @@ class Handler(BaseHTTPRequestHandler):
             meta = json.loads(cfg.metadata_path.read_text(encoding="utf-8"))
             table = next(iter(meta["tables"]))
             draft = build_draft(cfg.db_path, table)
+            template_name = (query.get("template") or [""])[0]
+            if template_name:
+                from .templates import apply_to_draft
+                draft = apply_to_draft(draft, template_name)
             confirmed = bool(meta.get("confirmed"))
             saved = {k: meta["tables"][table].get(k) for k in (
                 "granularity", "grain_key", "status_field", "status_values",
@@ -146,6 +176,19 @@ class Handler(BaseHTTPRequestHandler):
             })
         self._json(200, {"ok": True, "source": source, "confirmed": confirmed,
                          "draft": draft, "rules": list(meta.get("rules", []))})
+
+    def _save_template(self) -> None:
+        from .templates import save_template
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            name = str(payload.get("name") or "").strip()
+            fields = payload.get("fields") or {}
+            saved = save_template(name, fields)
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+        self._json(200, {"ok": True, "name": name, "template": saved})
 
     def _confirm(self) -> None:
         """应用用户确认/修改后的口径，写入 metadata 并记录 trace。"""
@@ -197,6 +240,26 @@ class Handler(BaseHTTPRequestHandler):
 
         self._json(200, {"ok": True, "source": source, "trace_id": trace_id,
                          "changed": changed, "rules": result["rules"]})
+
+    def _ask_with_context(self, question: str, history: list, session_id: str) -> dict:
+        """带上会话上下文提问，答完把轻量上下文写回去。"""
+        from .session import context_hint, extract_from_sql, get, save
+
+        previous = get(session_id) if session_id else {}
+        hint = context_hint(previous, question) if previous else ""
+        prompt_question = f"{question}\n（上下文提示：{hint}）" if hint else question
+        answer = self.agent.ask(prompt_question, history)
+        answer.question = question                      # 对外仍显示用户原问题
+
+        if session_id:
+            context = {"source": self.agent.cfg.source, "question": question,
+                       "updated_at": __import__("datetime").datetime.now().isoformat(timespec="seconds")}
+            metrics = [m.name for m in self.agent.catalog.match_metrics(question)]
+            if metrics:
+                context["metric"] = metrics[0]
+            context.update(extract_from_sql(answer.sql))
+            save(session_id, context)
+        return _payload(answer)
 
     def _switch(self) -> None:
         """显式切换数据源；名字不存在就报错，不静默回落。"""
@@ -252,7 +315,9 @@ class Handler(BaseHTTPRequestHandler):
         target = upload_dir / filename
         try:
             target.write_bytes(raw)
-            result = import_file(target, source=payload.get("source") or None)
+            auto_clean = payload.get("auto_clean", True)
+            result = import_file(target, source=payload.get("source") or None,
+                                 auto_clean=bool(auto_clean))
             Handler.agent = _build_agent(load_config(source=result.source))
         except Exception as exc:
             self._json(400, {"ok": False, "error": str(exc)})
@@ -272,6 +337,7 @@ class Handler(BaseHTTPRequestHandler):
             "reused": result.reused,
             "rules": rules,
             "warning": warning,
+            "cleaning": getattr(result, "cleaning", []),
             "tables": [t["name"] for t in result.tables],
             "columns": {t["name"]: [c["name"] for c in t["columns"]] for t in result.tables},
         })
@@ -286,6 +352,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
             question = (body.get("question") or "").strip()
             history = body.get("history") or []
+            session_id = str(body.get("session") or "")
         except (ValueError, json.JSONDecodeError):
             self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
             return
@@ -308,6 +375,9 @@ class Handler(BaseHTTPRequestHandler):
             pass                                        # 用户提前关页面，正常现象
 
     def do_POST(self) -> None:
+        if self.path == "/api/templates":
+            self._save_template()
+            return
         if self.path == "/api/confirm":
             self._confirm()
             return
@@ -329,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw)
             question = (body.get("question") or "").strip()
             history = body.get("history") or []
+            session_id = str(body.get("session") or "")
         except (ValueError, json.JSONDecodeError):
             self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
             return
@@ -336,7 +407,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": "问题不能为空"})
             return
         try:
-            self._json(200, _payload(self.agent.ask(question, history)))
+            payload = self._ask_with_context(question, history, session_id)
+            self._json(200, payload)
         except Exception as exc:                       # 兜底，避免整个服务挂掉
             self._json(500, {"ok": False, "error": f"服务端异常：{exc}"})
 
