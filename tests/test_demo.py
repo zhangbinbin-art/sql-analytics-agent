@@ -637,7 +637,7 @@ def test_traceview(cfg, catalog, index) -> None:
     from sqlagent.importer import import_file as _import
     messy = P("data/imports/_demo/messy_sales.xlsx")
     if messy.exists():
-        raw_result = _import(messy, source="noclean_unit", auto_clean=False)
+        raw_result = _import(messy, source="noclean_unit", auto_clean=False, register=False)
         raw_cols = [c["name"] for c in raw_result.tables[0]["columns"]]
         check("关闭清洗保留原始表头", "列2" in raw_cols or "创锋" in raw_cols[0],
               str(raw_cols[:2]))
