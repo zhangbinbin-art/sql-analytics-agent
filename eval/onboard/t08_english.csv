@@ -1,0 +1,4 @@
+﻿order_id,order_date,amount,status
+G1,2026-07-01,100,paid
+G2,2026-07-02,200,paid
+G3,2026-07-03,300,cancelled

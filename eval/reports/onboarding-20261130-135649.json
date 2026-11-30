@@ -1,0 +1,442 @@
+{
+  "summary": {
+    "clean_rate": 1.0,
+    "field_rate": 0.96,
+    "before_rate": 0.8461538461538461,
+    "after_rate": 0.9230769230769231
+  },
+  "results": [
+    {
+      "id": "T01",
+      "note": "标题行 + 合计行",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              600.0
+            ]
+          ]
+        },
+        {
+          "label": "未确认",
+          "q": "各门店的销售额分别是多少？",
+          "ok": true,
+          "rows": [
+            [
+              "甲店",
+              400.0
+            ],
+            [
+              "乙店",
+              200.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              600.0
+            ]
+          ]
+        },
+        {
+          "label": "确认后",
+          "q": "各门店的销售额分别是多少？",
+          "ok": true,
+          "rows": [
+            [
+              "甲店",
+              400.0
+            ],
+            [
+              "乙店",
+              200.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T02",
+      "note": "货币符号与千分位",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              4000.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              4000.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T03",
+      "note": "百分比字符串",
+      "clean_ok": true,
+      "hits": {
+        "revenue": false,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "原价合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              500.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "原价合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              500.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T04",
+      "note": "合并单元格（门店列留空）",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "各门店的销售额分别是多少？",
+          "ok": true,
+          "rows": [
+            [
+              "甲店",
+              250.0
+            ],
+            [
+              "乙店",
+              200.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "各门店的销售额分别是多少？",
+          "ok": true,
+          "rows": [
+            [
+              "甲店",
+              250.0
+            ],
+            [
+              "乙店",
+              200.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T05",
+      "note": "列名不规范，需手动绑定",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": false,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "有效记录的销售额合计是多少？",
+          "ok": false,
+          "rows": []
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "有效记录的销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              300.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T06",
+      "note": "无状态列",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              300.0
+            ]
+          ]
+        },
+        {
+          "label": "未确认",
+          "q": "客单价是多少？",
+          "ok": true,
+          "rows": [
+            [
+              150.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              300.0
+            ]
+          ]
+        },
+        {
+          "label": "确认后",
+          "q": "客单价是多少？",
+          "ok": true,
+          "rows": [
+            [
+              150.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T07",
+      "note": "一单多行，订单数需去重",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "订单数是多少？",
+          "ok": true,
+          "rows": [
+            [
+              2
+            ]
+          ]
+        },
+        {
+          "label": "未确认",
+          "q": "客单价是多少？",
+          "ok": true,
+          "rows": [
+            [
+              500.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "订单数是多少？",
+          "ok": true,
+          "rows": [
+            [
+              2
+            ]
+          ]
+        },
+        {
+          "label": "确认后",
+          "q": "客单价是多少？",
+          "ok": true,
+          "rows": [
+            [
+              500.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T08",
+      "note": "英文列名 + 英文状态",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "总销售额是多少？",
+          "ok": false,
+          "rows": [
+            [
+              600.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "总销售额是多少？",
+          "ok": true,
+          "rows": [
+            [
+              300.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T09",
+      "note": "多 sheet",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              1000.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "销售额合计是多少？",
+          "ok": false,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "id": "T10",
+      "note": "中间夹杂空行",
+      "clean_ok": true,
+      "hits": {
+        "revenue": true,
+        "status": true,
+        "time": true,
+        "grain": true,
+        "granularity": true
+      },
+      "before": [
+        {
+          "label": "未确认",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              600.0
+            ]
+          ]
+        }
+      ],
+      "after": [
+        {
+          "label": "确认后",
+          "q": "销售额合计是多少？",
+          "ok": true,
+          "rows": [
+            [
+              600.0
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

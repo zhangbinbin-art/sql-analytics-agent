@@ -1,0 +1,350 @@
+[
+  {
+    "id": "T01",
+    "file": "t01_title_total.xlsx",
+    "table": "销售",
+    "fields": {
+      "revenue_column": "金额",
+      "status_column": "",
+      "time_field": "订单日期",
+      "granularity": "order",
+      "grain_key": ""
+    },
+    "questions": [
+      {
+        "q": "销售额合计是多少？",
+        "expect": [
+          [
+            600
+          ]
+        ]
+      },
+      {
+        "q": "各门店的销售额分别是多少？",
+        "expect": [
+          [
+            "甲店",
+            400
+          ],
+          [
+            "乙店",
+            200
+          ]
+        ]
+      }
+    ],
+    "note": "标题行 + 合计行",
+    "columns": [
+      "订单日期",
+      "门店",
+      "金额"
+    ]
+  },
+  {
+    "id": "T02",
+    "file": "t02_currency.csv",
+    "table": "销售",
+    "fields": {
+      "revenue_column": "金额",
+      "status_column": "",
+      "time_field": "日期",
+      "granularity": "order",
+      "grain_key": "订单号"
+    },
+    "questions": [
+      {
+        "q": "销售额合计是多少？",
+        "expect": [
+          [
+            4000
+          ]
+        ]
+      }
+    ],
+    "note": "货币符号与千分位",
+    "columns": [
+      "订单号",
+      "日期",
+      "门店",
+      "金额"
+    ]
+  },
+  {
+    "id": "T03",
+    "file": "t03_percent.csv",
+    "table": "销售",
+    "fields": {
+      "revenue_column": "原价",
+      "status_column": "",
+      "time_field": "日期",
+      "granularity": "order",
+      "grain_key": "订单号"
+    },
+    "questions": [
+      {
+        "q": "原价合计是多少？",
+        "expect": [
+          [
+            500
+          ]
+        ]
+      }
+    ],
+    "note": "百分比字符串",
+    "columns": [
+      "订单号",
+      "日期",
+      "商品",
+      "原价",
+      "折扣率"
+    ]
+  },
+  {
+    "id": "T04",
+    "file": "t04_merged.xlsx",
+    "table": "销售",
+    "fields": {
+      "revenue_column": "金额",
+      "status_column": "",
+      "time_field": "日期",
+      "granularity": "order",
+      "grain_key": "订单号"
+    },
+    "questions": [
+      {
+        "q": "各门店的销售额分别是多少？",
+        "expect": [
+          [
+            "甲店",
+            250
+          ],
+          [
+            "乙店",
+            200
+          ]
+        ]
+      }
+    ],
+    "note": "合并单元格（门店列留空）",
+    "columns": [
+      "订单号",
+      "日期",
+      "门店",
+      "金额"
+    ]
+  },
+  {
+    "id": "T05",
+    "file": "t05_bad_names.csv",
+    "table": "数据",
+    "fields": {
+      "revenue_column": "数值",
+      "status_column": "标记",
+      "status_values": {
+        "计入销售": [
+          "Y"
+        ],
+        "排除": [
+          "N"
+        ],
+        "单列": []
+      },
+      "time_field": "日期",
+      "granularity": "order",
+      "grain_key": "单号"
+    },
+    "questions": [
+      {
+        "q": "有效记录的销售额合计是多少？",
+        "expect": [
+          [
+            300
+          ]
+        ]
+      }
+    ],
+    "note": "列名不规范，需手动绑定",
+    "columns": [
+      "单号",
+      "日期",
+      "数值",
+      "标记"
+    ]
+  },
+  {
+    "id": "T06",
+    "file": "t06_no_status.csv",
+    "table": "订单",
+    "fields": {
+      "revenue_column": "金额",
+      "status_column": "",
+      "time_field": "日期",
+      "granularity": "order",
+      "grain_key": "订单号"
+    },
+    "questions": [
+      {
+        "q": "销售额合计是多少？",
+        "expect": [
+          [
+            300
+          ]
+        ]
+      },
+      {
+        "q": "客单价是多少？",
+        "expect": [
+          [
+            150
+          ]
+        ]
+      }
+    ],
+    "note": "无状态列",
+    "columns": [
+      "订单号",
+      "日期",
+      "金额"
+    ]
+  },
+  {
+    "id": "T07",
+    "file": "t07_item_grain.xlsx",
+    "table": "明细",
+    "fields": {
+      "revenue_column": "金额",
+      "status_column": "状态",
+      "status_values": {
+        "计入销售": [
+          "已完成"
+        ],
+        "排除": [],
+        "单列": []
+      },
+      "time_field": "日期",
+      "granularity": "item",
+      "grain_key": "订单号"
+    },
+    "questions": [
+      {
+        "q": "订单数是多少？",
+        "expect": [
+          [
+            2
+          ]
+        ]
+      },
+      {
+        "q": "客单价是多少？",
+        "expect": [
+          [
+            500
+          ]
+        ]
+      }
+    ],
+    "note": "一单多行，订单数需去重",
+    "columns": [
+      "订单号",
+      "日期",
+      "商品",
+      "数量",
+      "金额",
+      "状态"
+    ]
+  },
+  {
+    "id": "T08",
+    "file": "t08_english.csv",
+    "table": "sales",
+    "fields": {
+      "revenue_column": "amount",
+      "status_column": "status",
+      "status_values": {
+        "计入销售": [
+          "paid"
+        ],
+        "排除": [
+          "cancelled"
+        ],
+        "单列": []
+      },
+      "time_field": "order_date",
+      "granularity": "order",
+      "grain_key": "order_id"
+    },
+    "questions": [
+      {
+        "q": "总销售额是多少？",
+        "expect": [
+          [
+            300
+          ]
+        ]
+      }
+    ],
+    "note": "英文列名 + 英文状态",
+    "columns": [
+      "order_id",
+      "order_date",
+      "amount",
+      "status"
+    ]
+  },
+  {
+    "id": "T09",
+    "file": "t09_multi_sheet.xlsx",
+    "table": "销售",
+    "fields": {
+      "revenue_column": "金额",
+      "status_column": "",
+      "time_field": "日期",
+      "granularity": "order",
+      "grain_key": "订单号"
+    },
+    "questions": [
+      {
+        "q": "销售额合计是多少？",
+        "expect": [
+          [
+            1000
+          ]
+        ]
+      }
+    ],
+    "note": "多 sheet",
+    "columns": [
+      "订单号",
+      "日期",
+      "金额"
+    ]
+  },
+  {
+    "id": "T10",
+    "file": "t10_blank_rows.csv",
+    "table": "销售",
+    "fields": {
+      "revenue_column": "金额",
+      "status_column": "",
+      "time_field": "日期",
+      "granularity": "order",
+      "grain_key": "订单号"
+    },
+    "questions": [
+      {
+        "q": "销售额合计是多少？",
+        "expect": [
+          [
+            600
+          ]
+        ]
+      }
+    ],
+    "note": "中间夹杂空行",
+    "columns": [
+      "订单号",
+      "日期",
+      "金额"
+    ]
+  }
+]
