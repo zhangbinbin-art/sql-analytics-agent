@@ -56,7 +56,7 @@ def _match(result, expected) -> bool:
         return False
 
 
-def run_case(case: dict, confirm: bool) -> dict:
+def run_case(case: dict, confirm: bool, rounds: int = 1) -> dict:
     source = f"onboard_{case['id'].lower()}"
     for suffix in (".db", "-metadata.json"):
         path = IMPORTS / f"{source}{suffix}"
@@ -93,12 +93,12 @@ def run_case(case: dict, confirm: bool) -> dict:
         finally:
             conn.close()
 
-    before = ask_all("未确认")
+    before = [ask_all("未确认") for _ in range(rounds)]
     after = []
     if confirm:
         cfg = load_config(source=source)
         apply_draft(cfg.metadata_path, {"table": table, **fields})
-        after = ask_all("确认后")
+        after = [ask_all("确认后") for _ in range(rounds)]
 
     return {"id": case["id"], "note": case["note"], "clean_ok": clean_ok,
             "hits": hits, "before": before, "after": after}
@@ -107,6 +107,7 @@ def run_case(case: dict, confirm: bool) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="新表接入评测")
     parser.add_argument("--no-confirm", action="store_true", help="只测未确认路径")
+    parser.add_argument("--repeat", type=int, default=1, help="提问阶段重复轮数，用于取区间")
     args = parser.parse_args()
 
     # 评测需要在「干净词典」下进行：词典记忆会让结果不可复现
@@ -121,37 +122,51 @@ def main() -> int:
     results = []
     print(f"\n新表接入评测 · {len(cases)} 张表\n")
     for case in cases:
-        item = run_case(case, confirm=not args.no_confirm)
+        item = run_case(case, confirm=not args.no_confirm, rounds=args.repeat)
         results.append(item)
         field_hits = sum(item["hits"].values())
-        before_ok = sum(1 for q in item["before"] if q["ok"])
-        after_ok = sum(1 for q in item["after"] if q["ok"])
+        before_ok = sum(1 for q in item["before"][0] if q["ok"])
+        after_ok = sum(1 for q in item["after"][0] if q["ok"]) if item["after"] else 0
         print(f"  {item['id']} {item['note']:<24} 清洗{'✓' if item['clean_ok'] else '✗'} "
-              f"字段 {field_hits}/5  未确认 {before_ok}/{len(item['before'])}"
-              + (f"  确认后 {after_ok}/{len(item['after'])}" if item["after"] else ""))
+              f"字段 {field_hits}/5  未确认 {before_ok}/{len(item['before'][0])}"
+              + (f"  确认后 {after_ok}/{len(item['after'][0])}" if item["after"] else ""))
 
     clean_rate = sum(1 for r in results if r["clean_ok"]) / len(results)
     field_total = sum(len(r["hits"]) for r in results)
     field_rate = sum(sum(r["hits"].values()) for r in results) / field_total
-    before_total = sum(len(r["before"]) for r in results)
-    before_rate = sum(1 for r in results for q in r["before"] if q["ok"]) / before_total
-    after_total = sum(len(r["after"]) for r in results)
-    after_rate = (sum(1 for r in results for q in r["after"] if q["ok"]) / after_total
-                  if after_total else 0)
+    def stage_rate(stage: str) -> tuple[float, float, float]:
+        rates = []
+        for index in range(args.repeat):
+            total = sum(len(r[stage][index]) for r in results)
+            ok = sum(1 for r in results for q in r[stage][index] if q["ok"])
+            rates.append(ok / total if total else 0)
+        return sum(rates) / len(rates), min(rates), max(rates)
+
+    before_rate, before_min, before_max = stage_rate("before")
+    after_rate, after_min, after_max = stage_rate("after") if not args.no_confirm else (0, 0, 0)
+    before_total = sum(len(r["before"][0]) for r in results) * args.repeat
+    after_total = sum(len(r["after"][0]) for r in results) * args.repeat if not args.no_confirm else 0
 
     print("\n" + "=" * 56)
     print(f"  清洗成功率      {clean_rate:.0%}  ({sum(r['clean_ok'] for r in results)}/{len(results)})")
     print(f"  草稿字段命中率  {field_rate:.0%}  ({sum(sum(r['hits'].values()) for r in results)}/{field_total})")
-    print(f"  未确认准确率    {before_rate:.0%}  ({sum(1 for r in results for q in r['before'] if q['ok'])}/{before_total})")
-    if after_total:
-        print(f"  确认后准确率    {after_rate:.0%}  ({sum(1 for r in results for q in r['after'] if q['ok'])}/{after_total})")
+    if args.repeat > 1:
+        print(f"  未确认准确率    {before_rate:.0%}  [{before_min:.0%}, {before_max:.0%}]（{args.repeat} 轮）")
+        if after_total:
+            print(f"  确认后准确率    {after_rate:.0%}  [{after_min:.0%}, {after_max:.0%}]（{args.repeat} 轮）")
+    else:
+        print(f"  未确认准确率    {before_rate:.0%}")
+        if after_total:
+            print(f"  确认后准确率    {after_rate:.0%}")
     print("=" * 56)
 
     out = ROOT / "eval" / "reports" / f"onboarding-{datetime.now():%Y%m%d-%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"summary": {
         "clean_rate": clean_rate, "field_rate": field_rate,
-        "before_rate": before_rate, "after_rate": after_rate},
+        "before_rate": before_rate, "after_rate": after_rate,
+        "before_range": [before_min, before_max], "after_range": [after_min, after_max],
+        "repeat": args.repeat},
         "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
     if backup.exists():
         shutil.copy2(backup, dict_path)

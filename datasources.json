@@ -84,5 +84,10 @@
     "label": "t10_blank_rows",
     "db": "data/imports/onboard_t10.db",
     "metadata": "data/imports/onboard_t10-metadata.json"
+  },
+  "电商销售_2026Q4_脏数据版": {
+    "label": "电商销售_2026Q4_脏数据版",
+    "db": "data/imports/电商销售_2026Q4_脏数据版.db",
+    "metadata": "data/imports/电商销售_2026Q4_脏数据版-metadata.json"
   }
 }

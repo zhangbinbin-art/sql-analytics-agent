@@ -527,6 +527,7 @@ def build_draft(db_path: Path, table: str) -> dict:
 
         from .fields import lookup as _lookup
 
+        fallback_reason = ""
         amounts = []
         for col in numeric:
             low = col.lower()
@@ -558,6 +559,11 @@ def build_draft(db_path: Path, table: str) -> dict:
             revenue = paid
         elif gross:
             revenue = gross
+        elif len(numeric) == 1:
+            # 兜底：整张表只有一个数值列，那它就是度量（列名毫无语义时的最后手段）
+            revenue = numeric[0]
+            amounts = [{"name": numeric[0], "total": round(float(total(numeric[0])), 2)}]
+            fallback_reason = "single_numeric"
 
         excluded_pool = [c for c in names
                          if any(w in c.lower() for w in MONEY_EXCLUDE) and c in numeric
@@ -608,6 +614,7 @@ def build_draft(db_path: Path, table: str) -> dict:
             "dimension_columns": dimensions[:8],
             "numeric_columns": numeric,
             "manual_mode": not amounts,
+            "fallback": fallback_reason,
             "granularity": granularity,
             "grain_key": grain_key,
             "grain_candidates": [c for c in names if c in (grain_key,) or any(

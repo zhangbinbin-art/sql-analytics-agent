@@ -485,6 +485,21 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
     check("原价可识别为营收列", price_draft["revenue_column"] == "原价",
           price_draft["revenue_column"])
 
+
+    # 单数值列兜底：列名无语义、但全表只有一个数值列时，直接当度量
+    import sqlite3 as _sqlite3b
+    single_db = tmp_dir / "single_numeric.db"
+    if single_db.exists():
+        single_db.unlink()
+    conn = _sqlite3b.connect(single_db)
+    conn.execute("CREATE TABLE t (单号 TEXT, 日期 TEXT, 数值 REAL, 标记 TEXT)")
+    conn.execute("INSERT INTO t VALUES ('A', '2026-01-01', 100, 'Y')")
+    conn.commit()
+    conn.close()
+    single = build_draft(single_db, "t")
+    check("单数值列兜底为营收", single["revenue_column"] == "数值", single["revenue_column"])
+    check("兜底有标记", single["fallback"] == "single_numeric", single["fallback"])
+
     for leftover in tmp_dir.glob("*"):
         try:
             leftover.unlink()
@@ -673,8 +688,8 @@ def test_field_dictionary(cfg, catalog, index) -> None:
     if db.exists():
         db.unlink()
     conn = sqlite3.connect(db)
-    conn.execute("CREATE TABLE t (单号 TEXT, 日期 TEXT, 数值 REAL, 标记 TEXT)")
-    conn.execute("INSERT INTO t VALUES ('A', '2026-01-01', 100, 'Y')")
+    conn.execute("CREATE TABLE t (单号 TEXT, 日期 TEXT, 数值 REAL, 数量 REAL, 标记 TEXT)")
+    conn.execute("INSERT INTO t VALUES ('A', '2026-01-01', 100, 3, 'Y')")
     conn.commit()
     conn.close()
 
