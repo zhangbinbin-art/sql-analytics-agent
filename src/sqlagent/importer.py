@@ -465,6 +465,7 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
                 rules_count=len(meta["rules"]), reused=True)
 
     cleaning_reports: list[dict] = []
+    times_by_sheet: list[dict] = []
     if auto_clean:
         from .cleaner import clean_sheets
         sheets, reports = clean_sheets(sheets)
