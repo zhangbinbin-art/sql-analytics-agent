@@ -141,7 +141,11 @@ class SqlAgent:
         merged_filters = merge_filters(session_filters, current_filters)
         answer.filters = merged_filters
         filter_sig = describe(merged_filters)
-        cache_key = f"{question}||{filter_sig}" if filter_sig else question
+        # 口径指纹：营收列/状态集合/归期 + 筛选条件，口径变了就不命中旧 SQL
+        _meta_sig = "|".join(
+            f"{tb.name}:{tb.revenue_column}:{','.join(tb.status_included)}:{tb.time_field}"
+            for tb in self.catalog.tables.values())
+        cache_key = f"{question}||{filter_sig}||{_meta_sig}"
         filter_line = ""
         if merged_filters["dimensions"] or merged_filters["time"]:
             filter_line = ("\n【会话筛选条件（必须体现在 WHERE 里，不能用上一轮的值代替）】"

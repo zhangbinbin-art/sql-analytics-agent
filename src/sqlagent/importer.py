@@ -648,6 +648,21 @@ def build_draft(db_path: Path, table: str) -> dict:
 
         # 与导入路径共用同一套优先级（酒店→房费；有实付→实付；否则毛额；单列兜底）
         revenue, revenue_basis, _extra_excluded = _choose_revenue(names, numeric, total)
+
+        # 证据打分：分数足够高时以打分为准（词面+类型+分布+恒等式）
+        scored: dict = {}
+        try:
+            from .fieldscore import score_columns
+            scored = score_columns(conn, table, [{"name": n, "type": tp} for n, tp in info])
+            top = scored["revenue"][0] if scored.get("revenue") else None
+            if top and top.score >= 12 and top.name in numeric:
+                revenue = top.name
+                revenue_basis = "scored"
+                others = [c.name for c, s in scored["revenue"][1:]
+                          if s >= 5 and c.name in numeric and c.name != revenue]
+                excluded_pool = sorted(set(excluded_pool + others))
+        except Exception:
+            scored = {}
         if _extra_excluded:
             excluded_pool = sorted(set(excluded_pool + _extra_excluded))
         excluded_pool = [c for c in excluded_pool if c != revenue]
@@ -679,15 +694,37 @@ def build_draft(db_path: Path, table: str) -> dict:
         # 状态枚举推断（只是默认值，用户在卡片里可随意改）
         # 计入销售：仅白名单里的终态；排除：待* / 取消 / 退款 / 未到店 / 缺货 / 作废 / 关闭
         # 单列：不再自动分配，留给用户手动归类
-        status_col = _pick(names, STATUS_HINTS) or dict_status or ""
+        scored_status = (scored.get("status") or [None])[0] if scored else None
+        status_col = (scored_status[0].name if scored_status and scored_status[1] >= 5
+                      else (_pick(names, STATUS_HINTS) or dict_status or ""))
+        scored_date = (scored.get("dates") or [None])[0] if scored else None
+        if scored_date and scored_date[1] >= 6:
+            date_cols = [scored_date[0].name] + [c for c in date_cols if c != scored_date[0].name]
+        scored_key = (scored.get("keys") or [None])[0] if scored else None
+        if scored_key and scored_key[1] >= 5:
+            id_col = scored_key[0].name
+
         if not amounts and dict_revenue:
             revenue = dict_revenue
         status_map = {"计入销售": [], "排除": [], "单列": []}
         if status_col:
             values = [str(r[0]) for r in conn.execute(
                 f'SELECT DISTINCT "{status_col}" FROM "{table}" LIMIT 50').fetchall() if r[0] is not None]
+            bucket_map = {}
+            if scored_status and scored_status[1] >= 5:
+                for bucket, vals in (scored_status[2] or {}).items():
+                    for v in vals:
+                        bucket_map[v] = bucket
             for value in values:
-                status_map[_classify_status(value)].append(value)
+                bucket = bucket_map.get(value)
+                if bucket == "done":
+                    status_map["计入销售"].append(value)
+                elif bucket in ("cancelled", "pending"):
+                    status_map["排除"].append(value)
+                elif bucket == "refunded":
+                    status_map["单列"].append(value)
+                else:
+                    status_map[_classify_status(value)].append(value)
 
         hint_dates = [c for c in names if any(w in c.lower() for w in DATE_HINTS)]
         value_dates = _date_like_columns(conn, table, [c for c in names if c not in hint_dates])
