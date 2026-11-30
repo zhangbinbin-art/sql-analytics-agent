@@ -769,7 +769,9 @@ if (initial) { $("q").value = initial; ask(); }
         <span class="confirm-hint">${d.manual_mode ? "未识别出金额列，请从全部数值列里手动绑定"
           : (d.ambiguous_revenue ? "⚠ 检测到毛额与实付并存，请确认用哪一列" : "销售额/收入用它；运费、优惠、实付等勾在下面")}</span></div>
       ${d.revenue_evidence ? `<div class="confirm-row"><label>数据证据</label>
-        <span class="confirm-hint">${esc(d.revenue_evidence)}</span></div>` : ""}
+        <span class="confirm-hint">${esc(d.revenue_evidence)}</span></div>`
+        : (d.identity_note ? `<div class="confirm-row"><label>数据证据</label>
+        <span class="confirm-hint">${esc(d.identity_note)}</span></div>` : "")}
       <div class="confirm-row"><label>不计入营收</label>${exclBoxes || "<span class=confirm-hint>无</span>"}</div>
       ${d.status_column ? `
       <div class="confirm-row"><label>状态列</label>

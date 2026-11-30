@@ -689,6 +689,13 @@ def build_draft(db_path: Path, table: str) -> dict:
             if distinct and rows > distinct * 1.2:
                 granularity = "item"
 
+        evidence = (net_evidence(conn, table,
+                                 [{"name": n, "type": tp} for n, tp in info], revenue)
+                    if revenue_basis == "net" and revenue else "")
+        identity_note = ""
+        if revenue and not evidence:
+            identity_note = "未发现金额勾稽关系，已按列名与金额大小推断"
+
         return {
             "table": table, "rows": rows,
             "amount_candidates": amounts,
@@ -703,9 +710,8 @@ def build_draft(db_path: Path, table: str) -> dict:
             "numeric_columns": numeric,
             "revenue_alternatives": _revenue_alternatives(names, numeric, total),
             "revenue_basis": revenue_basis,
-            "revenue_evidence": (net_evidence(
-                conn, table, [{"name": n, "type": tp} for n, tp in info], revenue)
-                                 if revenue_basis == "net" and revenue else ""),
+            "revenue_evidence": evidence,
+            "identity_note": identity_note,
             "ambiguous_revenue": bool(paid and gross and paid != gross),
             "manual_mode": not amounts,
             "fallback": fallback_reason,

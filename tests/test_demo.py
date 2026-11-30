@@ -564,6 +564,31 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
     date_draft = build_draft(date_db, "t")
     check("按取值识别归期列", date_draft["time_field"] == "业务时间", date_draft["time_field"])
 
+
+    # 恒等式候选裁剪：宽表也要在预算内完成
+    import time as _time
+    import sqlite3 as _sq4
+    wide_db = tmp_dir / "wide.db"
+    if wide_db.exists():
+        wide_db.unlink()
+    conn = _sq4.connect(wide_db)
+    money_cols = ["商品金额", "房费", "运费", "服务费", "优惠金额", "折扣金额",
+                  "成本", "税额", "手续费", "运费2", "其它金额", "备用金额"]
+    conn.execute("CREATE TABLE t (单号 TEXT, " + ", ".join(f"{c} REAL" for c in money_cols) + ")")
+    conn.execute("INSERT INTO t VALUES ('A', " + ", ".join("100" for _ in money_cols) + ")")
+    conn.commit(); conn.close()
+    from sqlagent.semantics import classify, find_identities
+    wide_cols = [{"name": "单号", "type": "TEXT"}] + [{"name": c, "type": "REAL"} for c in money_cols]
+    groups = classify(money_cols)
+    check("金额列按语义分类", "运费" in groups["fee"] and "优惠金额" in groups["discount"]
+          and "商品金额" in groups["income"] and "单价" not in groups["income"], str(groups))
+    wconn = _sq4.connect(f"file:{wide_db.as_posix()}?mode=ro", uri=True)
+    started = _time.monotonic()
+    find_identities(wconn, "t", wide_cols)
+    elapsed = _time.monotonic() - started
+    wconn.close()
+    check("宽表恒等式限时完成", elapsed < 1.0, f"{elapsed:.3f}s")
+
     for leftover in tmp_dir.glob("*"):
         try:
             leftover.unlink()

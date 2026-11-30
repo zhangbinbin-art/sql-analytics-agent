@@ -1,27 +1,37 @@
 # -*- coding: utf-8 -*-
 """从数据本身反推字段语义：找恒等式，而不是猜列名。
 
-能验证出来的关系（逐行成立才采用）：
-  - 实付金额 = 商品金额 + 运费 − 优惠金额
+只枚举有业务意义的组合（不做全排列）：
+  - 净额 = 毛额 + 费用 − 折扣（例：实付 = 商品 + 运费 − 优惠）
+  - 毛额 = 净额 − 费用 + 折扣
   - 金额 = 数量 × 单价
-  - 间夜数 = 离店日期 − 入住日期
 
-有了恒等式，"哪列是净额、哪列是毛额"就不再是猜，而是可验证的结论。
+候选列超过 8 个时截断；整体限时 200ms，超时直接放弃，不阻塞上传。
 """
 
 from __future__ import annotations
 
 import sqlite3
+import time
 from dataclasses import dataclass
 
 TOLERANCE = 0.02
+MAX_CANDIDATES = 8
+TIME_BUDGET_S = 0.2
+
+INCOME_WORDS = ("商品金额", "房费", "金额", "营收", "收入", "销售额", "gmv",
+                "amount", "revenue", "total")
+FEE_WORDS = ("运费", "服务费", "成本", "手续费", "税", "shipping", "fee", "cost", "tax")
+DISCOUNT_WORDS = ("优惠", "折扣", "减免", "discount", "rebate")
+PRICE_WORDS = ("单价", "价格", "price", "unit_price")
+QTY_WORDS = ("数量", "件数", "间夜", "销量", "qty", "quantity", "nights")
 
 
 @dataclass
 class Identity:
-    text: str                 # 人话描述
-    left: str                 # 左边列名
-    terms: list[tuple[float, str]]   # (系数, 列名)
+    text: str
+    left: str
+    terms: list[tuple[float, str]]
     rows: int = 0
     holds: bool = False
 
@@ -29,80 +39,134 @@ class Identity:
         return {"text": self.text, "left": self.left, "holds": self.holds, "rows": self.rows}
 
 
-def _numeric_columns(conn, table: str, columns: list[dict]) -> list[str]:
+def _numeric_columns(columns: list[dict]) -> list[str]:
     return [c["name"] for c in columns
             if (c.get("type") or "").upper() in ("INTEGER", "REAL", "NUMERIC")]
 
 
-def _holds(conn, table: str, left: str, terms: list[tuple[float, str]]) -> tuple[bool, int]:
-    expr = " + ".join(f"({coef} * COALESCE(\"{col}\", 0))" for coef, col in terms)
-    sql = (f'SELECT COUNT(*) FROM "{table}" WHERE ABS(COALESCE("{left}", 0) - ({expr})) > ?')
-    try:
-        bad = conn.execute(sql, (TOLERANCE,)).fetchone()[0]
-        total = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
-    except sqlite3.Error:
-        return False, 0
-    return bad == 0 and total > 0, total
+def _hit(name: str, words: tuple[str, ...]) -> bool:
+    low = name.lower()
+    return any(w in low for w in words)
+
+
+def classify(names: list[str]) -> dict[str, list[str]]:
+    """按业务语义给数值列分类。"""
+    income = [c for c in names if _hit(c, INCOME_WORDS) and not _hit(c, PRICE_WORDS)]
+    price = [c for c in names if _hit(c, PRICE_WORDS)]
+    fee = [c for c in names if _hit(c, FEE_WORDS)]
+    discount = [c for c in names if _hit(c, DISCOUNT_WORDS)]
+    quantity = [c for c in names if _hit(c, QTY_WORDS)]
+    used = set(income) | set(price) | set(fee) | set(discount) | set(quantity)
+    return {"income": income, "price": price, "fee": fee,
+            "discount": discount, "quantity": quantity,
+            "other": [c for c in names if c not in used]}
+
+
+def _prune(names: list[str], groups: dict[str, list[str]]) -> list[str]:
+    """候选超过上限时按「收入 > 费用 > 折扣 > 单价 > 数量 > 其它」截断。"""
+    if len(names) <= MAX_CANDIDATES:
+        return names
+    ordered: list[str] = []
+    for key in ("income", "fee", "discount", "price", "quantity", "other"):
+        for col in groups.get(key, []):
+            if col in names and col not in ordered:
+                ordered.append(col)
+    return ordered[:MAX_CANDIDATES]
+
+
+class _Probe:
+    """带时间预算的恒等式验证器：超时就停止，不再发查询。"""
+
+    def __init__(self, conn, table: str):
+        self.conn = conn
+        self.table = table
+        self.deadline = time.monotonic() + TIME_BUDGET_S
+
+    def expired(self) -> bool:
+        return time.monotonic() > self.deadline
+
+    def holds(self, left: str, terms: list[tuple[float, str]]) -> tuple[bool, int]:
+        if self.expired():
+            return False, 0
+        expr = " + ".join(f"({coef} * COALESCE(\"{col}\", 0))" for coef, col in terms)
+        try:
+            bad = self.conn.execute(
+                f'SELECT COUNT(*) FROM "{self.table}" '
+                f'WHERE ABS(COALESCE("{left}", 0) - ({expr})) > ?', (TOLERANCE,)).fetchone()[0]
+            total = self.conn.execute(f'SELECT COUNT(*) FROM "{self.table}"').fetchone()[0]
+        except sqlite3.Error:
+            return False, 0
+        return bad == 0 and total > 0, total
 
 
 def find_identities(conn, table: str, columns: list[dict]) -> list[Identity]:
-    """在数值列里搜索「一个列 = 其它列线性组合」的恒等式。"""
-    numeric = _numeric_columns(conn, table, columns)
-    found: list[Identity] = []
+    """在收入列与费用/折扣列之间找恒等式；找不到返回空列表。"""
+    numeric = _numeric_columns(columns)
+    if len(numeric) < 2:
+        return []
 
-    # 1) 加法恒等式：A = B + C（或 A = B + C − D）
-    from itertools import permutations
+    groups = classify(numeric)
+    candidates = _prune(numeric, groups)
+    groups = classify(candidates)
+    probe = _Probe(conn, table)
 
-    for left in numeric:
-        others = [c for c in numeric if c != left]
-        hit = None
-        for b, c in permutations(others, 2):
-            terms = [(1.0, b), (1.0, c)]
-            ok, rows = _holds(conn, table, left, terms)
-            if ok:
-                hit = Identity(f"{left} = {b} + {c}", left, terms, rows, True)
-                break
-        if hit is None:
-            for b, c in permutations(others, 2):
-                terms = [(1.0, b), (-1.0, c)]
-                ok, rows = _holds(conn, table, left, terms)
-                if ok:
-                    hit = Identity(f"{left} = {b} − {c}", left, terms, rows, True)
+    income = groups["income"]
+    fees = groups["fee"]
+    discounts = groups["discount"]
+    found: dict[str, Identity] = {}
+
+    def record(left: str, text: str, terms: list[tuple[float, str]]) -> None:
+        # 左边不能出现在右边，否则是恒真式（运费 = 优惠 + 运费 − 优惠）
+        if any(col == left for _, col in terms):
+            return
+        ok, rows = probe.holds(left, terms)
+        if ok and (left not in found or len(terms) < len(found[left].terms)):
+            found[left] = Identity(text, left, terms, rows, True)
+
+    for left in candidates:
+        if probe.expired():
+            break
+        others_income = [c for c in income if c != left]
+        # 净额 = 毛额 + 费用 − 折扣
+        for inc in others_income:
+            for fee in fees:
+                for disc in discounts:
+                    record(left, f"{left} = {inc} + {fee} − {disc}",
+                           [(1.0, inc), (1.0, fee), (-1.0, disc)])
+            for fee in fees:
+                record(left, f"{left} = {inc} + {fee}", [(1.0, inc), (1.0, fee)])
+            for disc in discounts:
+                record(left, f"{left} = {inc} − {disc}", [(1.0, inc), (-1.0, disc)])
+        # 两个费用相加（极少见，但成本+运费这类存在）
+        if len(fees) >= 2:
+            for i, f1 in enumerate(fees):
+                for f2 in fees[i + 1:]:
+                    record(left, f"{left} = {f1} + {f2}", [(1.0, f1), (1.0, f2)])
+
+    # 乘法：金额 = 数量 × 单价
+    for left in groups["income"] or candidates:
+        if probe.expired():
+            break
+        for qty in groups["quantity"]:
+            for price in groups["price"]:
+                if probe.expired():
                     break
-        if hit is None:
-            for b, c, d in permutations(others, 3):
-                terms = [(1.0, b), (1.0, c), (-1.0, d)]
-                ok, rows = _holds(conn, table, left, terms)
-                if ok:
-                    hit = Identity(f"{left} = {b} + {c} − {d}", left, terms, rows, True)
-                    break
-        if hit:
-            found.append(hit)
-
-    # 2) 乘法恒等式：A = B × C（金额 = 数量 × 单价）
-    for left in numeric:
-        others = [c for c in numeric if c != left]
-        for i, b in enumerate(others):
-            for c in others[i + 1:]:
-                expr = f'COALESCE("{b}",0) * COALESCE("{c}",0)'
-                sql = (f'SELECT COUNT(*) FROM "{table}" '
-                       f'WHERE ABS(COALESCE("{left}",0) - ({expr})) > ?')
+                expr = f'COALESCE("{qty}",0) * COALESCE("{price}",0)'
                 try:
-                    bad = conn.execute(sql, (TOLERANCE,)).fetchone()[0]
-                    total = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                    bad = probe.conn.execute(
+                        f'SELECT COUNT(*) FROM "{probe.table}" '
+                        f'WHERE ABS(COALESCE("{left}",0) - ({expr})) > ?',
+                        (TOLERANCE,)).fetchone()[0]
+                    total = probe.conn.execute(
+                        f'SELECT COUNT(*) FROM "{probe.table}"').fetchone()[0]
                 except sqlite3.Error:
                     continue
                 if bad == 0 and total > 0:
-                    found.append(Identity(f"{left} = {b} × {c}", left,
-                                          [(1.0, f"{b}*{c}")], total, True))
+                    found.setdefault(left, Identity(
+                        f"{left} = {qty} × {price}", left,
+                        [(1.0, f"{qty}*{price}")], total, True))
 
-    # 去重：同一个左列只保留最短的解释
-    best: dict[str, Identity] = {}
-    for item in found:
-        current = best.get(item.left)
-        if current is None or len(item.terms) < len(current.terms):
-            best[item.left] = item
-    return list(best.values())
+    return list(found.values())
 
 
 def net_evidence(conn, table: str, columns: list[dict], revenue: str) -> str:
