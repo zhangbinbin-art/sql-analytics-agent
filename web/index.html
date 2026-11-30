@@ -157,6 +157,7 @@
     </div>
     <div class="src-box">
       <label for="source">数据源</label>
+      <button id="btn-settings" style="background:#2c3548;color:#dfe7f5;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;margin-left:8px">⚙ 模型设置</button>
       <select id="source"></select>
       <span class="badge" id="badge">连接中…</span>
     </div>
@@ -190,6 +191,28 @@
   <div id="out"></div>
 
   <footer>检索 → 生成 SQL → 静态校验 → 只读执行 → 口径自检</footer>
+</div>
+
+<div id="settings-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99">
+  <div style="max-width:520px;margin:8vh auto;background:#141b28;border:1px solid #2c3548;border-radius:12px;padding:20px;color:#dfe7f5">
+    <h3 style="margin:0 0 14px">模型设置</h3>
+    <div style="margin-bottom:12px"><label style="display:block;font-size:13px;color:#8fa0bb;margin-bottom:4px">接口地址</label>
+      <input id="set-base" placeholder="https://api.deepseek.com/v1" style="width:100%;background:#1b2130;color:#e6ebf5;border:1px solid #2c3548;border-radius:8px;padding:8px"></div>
+    <div style="margin-bottom:12px"><label style="display:block;font-size:13px;color:#8fa0bb;margin-bottom:4px">API Key（留空则沿用已保存的）</label>
+      <input id="set-key" type="password" placeholder="sk-..." style="width:100%;background:#1b2130;color:#e6ebf5;border:1px solid #2c3548;border-radius:8px;padding:8px"></div>
+    <div style="margin-bottom:12px"><label style="display:block;font-size:13px;color:#8fa0bb;margin-bottom:4px">模型</label>
+      <div style="display:flex;gap:8px">
+        <input id="set-model" placeholder="deepseek-chat" style="flex:1;background:#1b2130;color:#e6ebf5;border:1px solid #2c3548;border-radius:8px;padding:8px">
+        <button id="btn-models" style="background:#2c3548;color:#dfe7f5;border:0;border-radius:8px;padding:8px 12px;cursor:pointer">拉取列表</button>
+      </div>
+      <select id="model-list" style="display:none;width:100%;margin-top:8px;background:#1b2130;color:#e6ebf5;border:1px solid #2c3548;border-radius:8px;padding:8px"></select>
+    </div>
+    <div id="set-msg" style="font-size:13px;color:#8fa0bb;min-height:18px;margin-bottom:10px"></div>
+    <div style="text-align:right">
+      <button id="set-cancel" style="background:transparent;color:#8fa0bb;border:0;padding:8px 12px;cursor:pointer">取消</button>
+      <button id="set-save" style="background:#2f6fed;color:#fff;border:0;border-radius:8px;padding:8px 16px;cursor:pointer">保存并应用</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -443,6 +466,51 @@ function render(data){
   out.innerHTML = html || `<div class="card empty-note">没有结果</div>`;
 
   const src = $("source") && $("source").value;
+
+  // ---- 模型设置 ----
+  const modal = $("settings-modal");
+  if ($("btn-settings")) {
+    $("btn-settings").onclick = async () => {
+      modal.style.display = "block";
+      $("set-msg").textContent = "读取中…";
+      const info = await (await fetch("/api/settings")).json();
+      $("set-base").value = info.base_url || "";
+      $("set-model").value = info.model || "";
+      $("set-key").placeholder = info.has_key ? `已保存（${info.key_masked}），留空则不修改` : "sk-...";
+      $("set-msg").textContent = info.mock ? "当前是离线 mock 模式（未配置 Key）" : "";
+    };
+    $("set-cancel").onclick = () => { modal.style.display = "none"; };
+    $("btn-models").onclick = async () => {
+      $("set-msg").textContent = "拉取模型列表…";
+      const q = new URLSearchParams({base_url: $("set-base").value, api_key: $("set-key").value});
+      const r = await (await fetch("/api/models?" + q)).json();
+      if (r.ok && r.models && r.models.length) {
+        const sel = $("model-list");
+        sel.innerHTML = r.models.map(m => `<option value="${m}">${m}</option>`).join("");
+        sel.style.display = "block";
+        sel.onchange = () => { $("set-model").value = sel.value; };
+        $("set-msg").textContent = `共 ${r.models.length} 个模型`;
+      } else {
+        $("set-msg").textContent = r.error || "没有拿到模型列表";
+      }
+    };
+    $("set-save").onclick = async () => {
+      $("set-msg").textContent = "应用中…";
+      const r = await (await fetch("/api/settings", {
+        method: "POST", headers: {"Content-Type": "application/json; charset=utf-8"},
+        body: JSON.stringify({base_url: $("set-base").value.trim(),
+                              model: $("set-model").value.trim(),
+                              api_key: $("set-key").value.trim()})
+      })).json();
+      if (r.ok) {
+        $("set-msg").textContent = `已切换：${r.model}（${r.llm}）`;
+        setTimeout(() => { modal.style.display = "none"; }, 900);
+        refreshMeta();
+      } else {
+        $("set-msg").textContent = r.error || "保存失败";
+      }
+    };
+  }
   document.querySelectorAll(".use-alt").forEach(btn => {
     btn.onclick = async () => {
       const resp = await fetch("/api/prefer", {

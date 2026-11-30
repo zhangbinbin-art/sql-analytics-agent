@@ -54,5 +54,10 @@
     "label": "美妆电商_2026年3-8月_销售明细_可上传",
     "db": "data/imports/美妆电商_2026年3_8月_销售明细_可上传.db",
     "metadata": "data/imports/美妆电商_2026年3_8月_销售明细_可上传-metadata.json"
+  },
+  "b2b_answer": {
+    "label": "启明办公_2026上半年_B2B销售明细_可上传",
+    "db": "data/imports/b2b_answer.db",
+    "metadata": "data/imports/b2b_answer-metadata.json"
   }
 }

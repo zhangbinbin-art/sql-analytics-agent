@@ -100,13 +100,25 @@ def load_config(mock: bool | None = None, db_path: str | None = None,
     db = Path(db_path) if db_path else ROOT / entry.get("db", "data/ecom.db")
     metadata = ROOT / entry.get("metadata", "data/metadata.json")
 
+    # 页面里保存的模型设置优先于 .env
+    override: dict = {}
+    settings_path = ROOT / "data" / "llm_settings.json"
+    if settings_path.exists():
+        try:
+            import json as _json
+            override = _json.loads(settings_path.read_text(encoding="utf-8")) or {}
+        except Exception:
+            override = {}
+
     return Config(
         db_path=db,
         metadata_path=metadata,
         source=chosen,
-        base_url=os.environ.get("SQLAGENT_BASE_URL", DEFAULT_BASE_URL).strip(),
-        model=os.environ.get("SQLAGENT_MODEL", DEFAULT_MODEL).strip(),
-        api_key=api_key,
+        base_url=(override.get("base_url")
+                  or os.environ.get("SQLAGENT_BASE_URL", DEFAULT_BASE_URL)).strip(),
+        model=(override.get("model")
+               or os.environ.get("SQLAGENT_MODEL", DEFAULT_MODEL)).strip(),
+        api_key=override.get("api_key") or api_key,
         mock=use_mock,
         clarify=os.environ.get("SQLAGENT_CLARIFY", "1") not in ("0", "false", "False"),
         max_rounds=max(0, int(os.environ.get("SQLAGENT_MAX_ROUNDS", "2"))),

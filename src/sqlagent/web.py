@@ -100,6 +100,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, b"missing web/index.html", "text/plain; charset=utf-8")
                 return
             self._send(200, INDEX_PATH.read_bytes(), "text/html; charset=utf-8")
+        elif self.path.startswith("/api/settings"):
+            self._get_settings()
+        elif self.path.startswith("/api/models"):
+            self._list_models()
         elif self.path == "/api/sources":
             from .config import load_sources
             self._json(200, {"ok": True, "sources": load_sources(),
@@ -284,6 +288,81 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "source": source, "trace_id": trace_id,
                          "changed": changed, "rules": result["rules"],
                          "dropped": result.get("dropped", [])})
+
+
+    # ---------------- 模型设置 ----------------
+    def _settings_path(self):
+        return ROOT / "data" / "llm_settings.json"
+
+    def _read_settings(self) -> dict:
+        import json as _json
+        p = self._settings_path()
+        if not p.exists():
+            return {}
+        try:
+            return _json.loads(p.read_text(encoding="utf-8")) or {}
+        except Exception:
+            return {}
+
+    def _get_settings(self) -> None:
+        cfg = self.agent.cfg
+        saved = self._read_settings()
+        key = saved.get("api_key") or cfg.api_key or ""
+        masked = (key[:6] + "…" + key[-4:]) if len(key) > 12 else ("已设置" if key else "")
+        self._json(200, {"ok": True, "base_url": cfg.base_url, "model": cfg.model,
+                         "has_key": bool(key), "key_masked": masked,
+                         "mock": bool(getattr(cfg, "mock", False))})
+
+    def _save_settings(self) -> None:
+        import json as _json
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = _json.loads(self.rfile.read(length) or b"{}")
+        except (ValueError, _json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        saved = self._read_settings()
+        for key in ("base_url", "model", "api_key"):
+            value = str(payload.get(key) or "").strip()
+            if value:
+                saved[key] = value
+            elif payload.get(key) == "":
+                saved.pop(key, None)          # 传空字符串表示恢复 .env 默认
+        self._settings_path().parent.mkdir(parents=True, exist_ok=True)
+        self._settings_path().write_text(
+            _json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            Handler.agent = _build_agent(load_config(source=self.agent.cfg.source))
+        except Exception as exc:
+            self._json(400, {"ok": False, "error": f"应用失败：{exc}"})
+            return
+        self._clear_cache()
+        self._json(200, {"ok": True, "model": Handler.agent.cfg.model,
+                         "base_url": Handler.agent.cfg.base_url,
+                         "llm": Handler.agent.llm.name})
+
+    def _list_models(self) -> None:
+        """用当前 base_url + key 拉服务端可用模型列表。"""
+        import json as _json
+        import urllib.error
+        import urllib.request
+        from urllib.parse import parse_qs, urlparse
+
+        query = parse_qs(urlparse(self.path).query)
+        saved = self._read_settings()
+        base = (query.get("base_url") or [saved.get("base_url") or self.agent.cfg.base_url])[0]
+        key = (query.get("api_key") or [saved.get("api_key") or self.agent.cfg.api_key or ""])[0]
+        try:
+            req = urllib.request.Request(base.rstrip("/") + "/models",
+                                         headers={"Authorization": f"Bearer {key}"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                payload = _json.loads(resp.read().decode("utf-8"))
+            models = sorted({m.get("id") for m in payload.get("data", []) if m.get("id")})
+            self._json(200, {"ok": True, "models": models})
+        except urllib.error.HTTPError as exc:
+            self._json(200, {"ok": False, "error": f"HTTP {exc.code}：可能是 Key 无效或地址不对"})
+        except Exception as exc:
+            self._json(200, {"ok": False, "error": f"连接失败：{exc}"})
 
     def _remember_session(self, session_id: str, question: str, answer) -> None:
         """把这一轮的轻量上下文写回会话（普通与流式两条路径共用）。"""
@@ -562,6 +641,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.path == "/api/templates":
             self._save_template()
+            return
+        if self.path == "/api/settings":
+            self._save_settings()
             return
         if self.path == "/api/reset":
             self._reset_draft()
