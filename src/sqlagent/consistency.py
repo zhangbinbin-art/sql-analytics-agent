@@ -175,7 +175,7 @@ def check(sql: str, question: str, catalog: Catalog,
         issues.append(CheckIssue("C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))
 
     # ---- 6f. 退款率：分母必须含全部有效订单，不能只统计某一种状态（C20）----
-    if "退款率" in question or "退款订单数" in question:
+    if any(w in question for w in ("退款率", "退货率", "取消率", "退款订单数", "退货订单数")):
         for tb in tables:
             if not tb.status_field:
                 continue
@@ -199,7 +199,9 @@ def check(sql: str, question: str, catalog: Catalog,
         counted = {v for v in (*tb.status_included, *tb.status_of("单列"))}
         excluded_set = {v for v in tb.excluded_status}
         eq_values = re.findall(rf"{field}\s*=\s*'([^']+)'", sql)
-        inverted = [v for v in eq_values if v in excluded_set and v not in counted]
+        # 问题本身就在问这个状态（如「已退货的金额」）→ 合法，不算写反
+        inverted = [v for v in eq_values
+                    if v in excluded_set and v not in counted and v not in question]
         if inverted:
             issues.append(CheckIssue(
                 "C22", f"状态过滤写反了：SQL 只统计「{inverted[0]}」（这是排除项），"
@@ -233,7 +235,7 @@ def check(sql: str, question: str, catalog: Catalog,
                             break
 
     # ---- 6e. 退款率：分子分母必须同一时间口径（C19）----
-    if "退款率" in question or "退货率" in question:
+    if any(w in question for w in ("退款率", "退货率", "取消率", "作废率")):
         preferred = (config.get("refund_rate_time_field") or "").lower()
         refund_time = re.search(r"refund_at\s*(?:>=|<=|<|>)", lowered)
         order_time = re.search(r"order_date\s*(?:>=|<=|<|>)", lowered)

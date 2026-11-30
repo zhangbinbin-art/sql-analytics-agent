@@ -933,6 +933,12 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
                      ">= 起始日 AND < 次日/次月 1 日。"
                      "日期已归一化为 YYYY-MM-DD；若该列含时间戳，过滤时用 date(列) 包裹。")
     rules.append("所有汇总/计数/件数类指标沿用销售额的状态过滤。")
+    rules.append("问「多少条明细 / 多少行 / 条数」时用 COUNT(*) 统计整表（不含空行与合计行），"
+                 "不套用状态过滤；问「多少单 / 订单数」时用 COUNT(DISTINCT 去重键) 并沿用状态过滤。")
+    if excluded_status:
+        quoted = "、".join(f"'{v}'" for v in excluded_status[:3])
+        rules.append(f"问题明确提到某个排除状态（如 {quoted}）时，必须 WHERE 状态 = '该状态'，"
+                     "不要套用销售额的状态过滤。")
     rules.append("排名类问题返回全部结果；只有题面写 Top N 才 LIMIT。")
 
     checks = {"order_table": table}
