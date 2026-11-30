@@ -782,17 +782,29 @@ def apply_draft(metadata_path: Path, fields: dict) -> dict:
     meta = json.loads(metadata_path.read_text(encoding="utf-8"))
     table = fields["table"]
     target = meta["tables"][table]
+    # 缺省字段沿用原值：只更新调用方明确给出的项，避免部分更新把声明清空
+    merged = {
+        "table": table,
+        "granularity": fields.get("granularity", target.get("granularity", "order")),
+        "grain_key": fields.get("grain_key", target.get("grain_key", "")),
+        "status_column": fields.get("status_column", target.get("status_field", "")),
+        "status_values": fields.get("status_values", target.get("status_values", {})),
+        "time_field": fields.get("time_field", target.get("time_field", "")),
+        "revenue_column": fields.get("revenue_column", target.get("revenue_column", "")),
+        "excluded_revenue_columns": fields.get(
+            "excluded_revenue_columns", target.get("excluded_revenue_columns", [])),
+    }
     target.update({
-        "granularity": fields.get("granularity", "order"),
-        "grain_key": fields.get("grain_key", ""),
-        "status_field": fields.get("status_column", ""),
-        "status_values": fields.get("status_values", {}),
-        "time_field": fields.get("time_field", ""),
-        "revenue_column": fields.get("revenue_column", ""),
-        "excluded_revenue_columns": fields.get("excluded_revenue_columns", []),
+        "granularity": merged["granularity"],
+        "grain_key": merged["grain_key"],
+        "status_field": merged["status_column"],
+        "status_values": merged["status_values"],
+        "time_field": merged["time_field"],
+        "revenue_column": merged["revenue_column"],
+        "excluded_revenue_columns": merged["excluded_revenue_columns"],
     })
 
-    rules, checks, metrics = rules_from_fields(table, fields)
+    rules, checks, metrics = rules_from_fields(table, merged)
     # 人工规则保护：只替换上一次自动生成的规则，人工自定义的（如双口径对比）原样保留。
     # 判断依据：规则带有「（自动推断」标记，或存在于上次生成的 rules_generated 里。
     previous_generated = meta.get("rules_generated", [])

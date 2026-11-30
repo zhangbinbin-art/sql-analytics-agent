@@ -117,6 +117,23 @@ def clean_number(value):
     return number
 
 
+DATE_PATTERN = re.compile(r"^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$")
+
+
+def clean_date(value):
+    """把 2026/1/2、2026.1.2、2026年1月2日 统一成 2026-01-02；不是日期就原样返回。"""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    match = DATE_PATTERN.match(text)
+    if not match:
+        return value
+    year, month, day = (int(part) for part in match.groups())
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return value
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
 def _is_total_row(row: list) -> bool:
     joined = " ".join(str(v) for v in row if v is not None).lower()
     if not joined.strip():
@@ -190,6 +207,15 @@ def clean_rows(rows: list[list], sheet: str = "") -> tuple[list[list], CleanRepo
             if converted is not text and not isinstance(converted, str):
                 row[c_index] = converted
                 report.converted_cells += 1
+
+    # 5) 日期归一化（2026/1/2 → 2026-01-02），否则时间范围过滤会全部落空
+    for row in kept[1:]:
+        for c_index, cell in enumerate(row):
+            if isinstance(cell, str):
+                normalized = clean_date(cell)
+                if normalized != cell:          # 按值比较，已是标准格式的不算改动
+                    row[c_index] = normalized
+                    report.converted_cells += 1
 
     report.after = [list(r) for r in kept[:5]]
     return kept, report
