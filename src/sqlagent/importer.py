@@ -468,6 +468,7 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
     if auto_clean:
         from .cleaner import clean_sheets
         sheets, reports = clean_sheets(sheets)
+        times_by_sheet = [dict(getattr(r, "times", {}) or {}) for r in reports]
         cleaning_reports = [r.to_dict() for r in reports]
 
     source_id = _safe_name(source or path.stem, "dataset")
@@ -491,17 +492,37 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
                 values = [row[col_index] for row in body[:2000]]
                 types.append(_infer(values))
 
+            # 时间戳影子列：清洗时记录了原始的「日期+时分」，另存一列
+            stamp_re = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[ T]\d{1,2}:\d{2}")
+            times = times_by_sheet[index] if index < len(times_by_sheet) else {}
+            shadow = {columns[c]: f"{columns[c]}_原始时间"
+                      for r_map in times.values() for c in r_map
+                      if 0 <= c < len(columns)}
+
             ddl = ", ".join(f'"{c}" {t}' for c, t in zip(columns, types))
+            if shadow:
+                ddl += ", " + ", ".join(f'"{v}" TEXT' for v in shadow.values())
             connection.execute(f'CREATE TABLE "{table_name}" ({ddl})')
-            typed_rows = [tuple(_coerce(row[i], types[i]) for i in range(len(columns)))
-                          for row in body[:MAX_ROWS]]
+            typed_rows = []
+            for row in body[:MAX_ROWS]:
+                values = [_coerce(row[i], types[i]) for i in range(len(columns))]
+                for name in columns:
+                    if name in shadow:
+                        col_index = columns.index(name)
+                        raw = (times.get(len(typed_rows), {}) or {}).get(col_index)
+                        values.append(str(raw) if raw else None)
+                typed_rows.append(tuple(values))
+            placeholders = ",".join("?" * (len(columns) + len(shadow)))
             connection.executemany(
-                f'INSERT INTO "{table_name}" VALUES ({",".join("?" * len(columns))})',
-                typed_rows)
+                f'INSERT INTO "{table_name}" VALUES ({placeholders})', typed_rows)
+            if shadow:
+                columns = columns + list(shadow.values())
+                types = types + ["TEXT"] * len(shadow)
             tables_meta.append({
                 "name": table_name,
                 "comment": f"由 {path.name} 导入" + (f"（工作表 {sheet_name}）" if len(sheets) > 1 else ""),
                 "synonyms": [],
+                "shadow_columns": list(shadow.values()),
                 "related": [],
                 "columns": [{"name": c, "type": t,
                              "comment": ""} for c, t in zip(columns, types)],

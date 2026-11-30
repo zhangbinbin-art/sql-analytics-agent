@@ -77,6 +77,18 @@ def build_user_prompt(question: str, retrieval: Retrieval, catalog: Catalog,
         block = "\n\n".join(f"-- 问题：{s['question']}\n{s['sql']}" for s in shots)
         parts.append("【示例】\n" + block)
 
+    # 两个易错模式的 few-shot（模型对规则文字不敏感，示例更有效）
+    extra = []
+    if any(w in question for w in ("多少条", "多少行", "条数", "明细数", "记录数")):
+        extra.append("-- 问「多少条明细」：SELECT COUNT(*) AS 明细条数 FROM 表 WHERE <时间/业务过滤>\n"
+                     "   （不要用 COUNT(DISTINCT 去重键)，那是「多少单」）")
+    if any(w in question for w in ("退货率", "退款率", "取消率")):
+        extra.append("-- 问「退货率/退款率/取消率」：\n"
+                     "   SELECT ROUND(COUNT(DISTINCT CASE WHEN 状态='已退货' THEN 去重键 END)*100.0\n"
+                     "               / COUNT(DISTINCT 去重键), 2) FROM 表")
+    if extra:
+        parts.append("【示例】\n" + "\n".join(extra))
+
     if history:
         lines = []
         for index, turn in enumerate(history[-3:], 1):

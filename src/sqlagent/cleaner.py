@@ -29,6 +29,7 @@ class CleanReport:
     filled_cells: int = 0
     warnings: list[str] = field(default_factory=list)
     unparsed_dates: list[str] = field(default_factory=list)
+    times: dict = field(default_factory=dict)      # {行号: {列号: 原始带时分字符串}}
     before: list[list] = field(default_factory=list)
     after: list[list] = field(default_factory=list)
 
@@ -230,7 +231,7 @@ def clean_rows(rows: list[list], sheet: str = "") -> tuple[list[list], CleanRepo
             report.warnings.append(f"合并单元格补全 {report.filled_cells} 处（沿用上一行）")
 
     # 4) 数值清洗
-    for row in kept[1:]:
+    for r_index, row in enumerate(kept[1:]):   # 数据行从 0 开始，供导入端对齐
         for c_index, cell in enumerate(row):
             if isinstance(cell, (int, float)) or cell in (None, ""):
                 continue
@@ -244,13 +245,15 @@ def clean_rows(rows: list[list], sheet: str = "") -> tuple[list[list], CleanRepo
                 report.converted_cells += 1
 
     # 5) 日期归一化（2026/1/2 14:30 → 2026-01-02），否则时间范围过滤会全部落空
-    for row in kept[1:]:
+    for r_index, row in enumerate(kept[1:]):   # 数据行从 0 开始，供导入端对齐
         for c_index, cell in enumerate(row):
             if not isinstance(cell, str):
                 continue
             normalized = normalize_date(cell)
             if normalized is not None:
                 if normalized != cell:
+                    if ((" " in cell) or ("T" in cell)) and ":" in cell:
+                        report.times.setdefault(r_index, {})[c_index] = cell
                     row[c_index] = normalized
                     report.converted_cells += 1
             elif _looks_like_broken_date(cell):
