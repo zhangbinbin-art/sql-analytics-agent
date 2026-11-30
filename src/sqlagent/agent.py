@@ -60,6 +60,7 @@ class Answer:
     cached: bool = False
     consistency: list[str] = field(default_factory=list)
     basis: str = ""
+    alternatives: list[dict] = field(default_factory=list)
 
 
 class SqlAgent:
@@ -162,6 +163,7 @@ class SqlAgent:
                         answer.sql = hit
                         answer.result = cached_result
                         answer.basis = describe_basis(hit, self.catalog, question)
+                        answer.alternatives = self._revenue_alternatives(conn, hit, question)
                         answer.cached = True
                         answer.attempts = 0
                         answer.summary = _template_summary(cached_result)
@@ -301,6 +303,7 @@ class SqlAgent:
                 try:
                     answer.result = run(conn, sql, self.cfg.max_rows, self.cfg.timeout_s)
                     answer.basis = describe_basis(sql, self.catalog, question)
+                    answer.alternatives = self._revenue_alternatives(conn, sql, question)
                     if tracer:
                         tracer.log("execute", rows=answer.result.row_count,
                                    truncated=answer.result.truncated,
@@ -346,6 +349,42 @@ class SqlAgent:
             return self._finish(answer, started)
         finally:
             conn.close()
+
+    # ------------------------------------------------------------------
+    def _revenue_alternatives(self, conn, sql: str, question: str) -> list[dict]:
+        """销售额类问题：用另一个金额列再算一遍，把两个数并列给用户选。"""
+        if not any(word in question for word in (
+                "销售额", "总额", "合计", "GMV", "gmv", "收入", "营收", "卖了")):
+            return []
+        low = sql.lower()
+        for table in self.catalog.tables.values():
+            revenue = table.revenue_column
+            if not revenue or revenue.lower() not in low:
+                continue
+            # 备选口径：优先毛额（商品金额/房费/原价），排除费用类列
+            fee_words = ("运费", "优惠", "折扣", "服务费", "税")
+            candidates = [c for c in (table.excluded_revenue_columns or [])
+                          if c and c != revenue and not any(w in c for w in fee_words)]
+            if not candidates:
+                continue
+            gross = next((c for c in candidates
+                          if any(k in c for k in ("商品", "房费", "原价", "金额"))), "")
+            alt = gross or candidates[0]
+            pattern = re.compile(rf"(?<!\w){re.escape(revenue)}(?!\w)", re.IGNORECASE)
+            alt_sql = pattern.sub(alt, sql, count=1)
+            try:
+                result = run(conn, alt_sql, self.cfg.max_rows, self.cfg.timeout_s)
+            except Exception:
+                continue
+            if result.row_count != 1 or len(result.columns) != 1:
+                continue
+            value = result.rows[0][0]
+            if not isinstance(value, (int, float)):
+                continue
+            label = ("按商品金额（毛额）" if any(k in alt for k in ("商品", "房费", "原价"))
+                     else f"按{alt}")
+            return [{"label": label, "column": alt, "value": value, "sql": alt_sql}]
+        return []
 
     # ------------------------------------------------------------------
     def _finish(self, answer: Answer, started: float) -> Answer:

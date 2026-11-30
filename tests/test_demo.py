@@ -923,6 +923,82 @@ def test_basis_injection(cfg, catalog, index) -> None:
           str(slow_answer.error))
 
 
+def test_semantics(cfg, catalog, index) -> None:
+    """数据语义：恒等式发现、备选口径、一句话纠正、内置模板。"""
+    print("\n21. 数据语义与纠正")
+    import sqlite3
+    from pathlib import Path as P
+
+    from sqlagent.correct import parse_correction
+    from sqlagent.semantics import find_identities
+    from sqlagent.templates import list_templates
+
+    tmp = P("data") / ".tmp_sem_test"
+    tmp.mkdir(parents=True, exist_ok=True)
+    db = tmp / "s.db"
+    if db.exists():
+        db.unlink()
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE t (单号 TEXT, 商品金额 REAL, 运费 REAL, 优惠金额 REAL, 实付金额 REAL)")
+    # 运费=20、优惠=5 → 实付=115；用这组数据避免出现「商品+优惠=实付」的巧合
+    for i in range(5):
+        conn.execute("INSERT INTO t VALUES (?, 100, 20, 5, 115)", (f"A{i}",))
+    conn.commit()
+    conn.close()
+
+    cols = [{"name": n, "type": ty} for n, ty in
+            [("单号", "TEXT"), ("商品金额", "REAL"), ("运费", "REAL"),
+             ("优惠金额", "REAL"), ("实付金额", "REAL")]]
+    conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    identities = [i.text for i in find_identities(conn, "t", cols)]
+    conn.close()
+    check("发现 实付=商品+运费−优惠",
+          any(x.replace(" ", "").replace("−", "-") in
+              ("实付金额=商品金额+运费-优惠金额", "实付金额=运费+商品金额-优惠金额")
+              for x in identities), str(identities))
+
+    fields = {"revenue_column": "实付金额", "excluded_revenue_columns": ["商品金额", "运费"],
+              "status_column": "订单状态",
+              "status_values": {"计入销售": ["已完成"], "排除": ["已取消"], "单列": ["已退款"]},
+              "time_field": "下单日期"}
+    names = ["订单号", "下单日期", "商品金额", "运费", "实付金额", "订单状态"]
+    upd, notes = parse_correction("用商品金额", fields, names)
+    check("一句话换营收列", upd.get("revenue_column") == "商品金额", str(upd))
+    upd2, _ = parse_correction("算上退款", fields, names)
+    check("一句话把退款计入", "已退款" in (upd2.get("status_values") or {}).get("计入销售", []), str(upd2))
+    upd3, _ = parse_correction("不含运费", fields, names)
+    check("一句话排除运费", "运费" in (upd3.get("excluded_revenue_columns") or []), str(upd3))
+
+    check("内置模板可用", "门店零售（标准）" in list_templates())
+
+    for leftover in tmp.glob("*"):
+        try:
+            leftover.unlink()
+        except OSError:
+            pass
+
+
+def test_preferences(cfg, catalog, index) -> None:
+    """口径偏好：覆盖营收列/状态，不动 metadata 文件。"""
+    print("\n22. 口径偏好")
+    from sqlagent.preferences import apply_to_catalog, clear, get, set_preference
+    from sqlagent.schema import load_catalog
+
+    cat = load_catalog("data/imports/电商销售_2026Q4_脏数据版-metadata.json")
+    before = cat.tables["订单明细"].revenue_column
+    set_preference("unit_pref", "revenue_column", "商品金额")
+    set_preference("unit_pref", "status_included", ["已发货"])
+    merged = apply_to_catalog(cat, "unit_pref")
+    table = merged.tables["订单明细"]
+    check("偏好覆盖营收列", table.revenue_column == "商品金额", table.revenue_column)
+    check("原营收列进排除", before in table.excluded_revenue_columns, str(table.excluded_revenue_columns))
+    check("偏好覆盖状态集合", list(table.status_included) == ["已发货"], str(table.status_included))
+    check("原 catalog 未被修改", cat.tables["订单明细"].revenue_column == before)
+    check("偏好已持久化", get("unit_pref").get("revenue_column") == "商品金额")
+    clear("unit_pref")
+    check("清除后无偏好", get("unit_pref") == {})
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -955,6 +1031,8 @@ def main() -> int:
     test_session(cfg, catalog, index)
     test_structural_clarify(cfg, catalog, index)
     test_basis_injection(cfg, catalog, index)
+    test_semantics(cfg, catalog, index)
+    test_preferences(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

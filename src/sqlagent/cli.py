@@ -416,6 +416,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if getattr(answer, "basis", ""):
         print(f"\n{answer.basis}")
+    for alt in getattr(answer, "alternatives", []) or []:
+        print(f"   其它口径：{alt['label']} = {alt['value']:,.2f}")
     print(f"\n结论   {answer.summary}")
     if answer.advice:
         print("诊断   结果为空，可能的原因：")

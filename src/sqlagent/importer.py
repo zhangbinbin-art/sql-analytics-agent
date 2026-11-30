@@ -602,6 +602,8 @@ def build_draft(db_path: Path, table: str) -> dict:
         #   1) 实付/支付/净额 → 首选
         #   2) 房费/商品金额等毛额 → 只有在没有净额列时才用
         #   3) 全表只有一个数值列 → 兜底
+        from .semantics import net_evidence
+
         # 与导入路径共用同一套优先级（酒店→房费；有实付→实付；否则毛额；单列兜底）
         revenue, revenue_basis, _extra_excluded = _choose_revenue(names, numeric, total)
         if _extra_excluded:
@@ -659,6 +661,9 @@ def build_draft(db_path: Path, table: str) -> dict:
             "numeric_columns": numeric,
             "revenue_alternatives": _revenue_alternatives(names, numeric, total),
             "revenue_basis": revenue_basis,
+            "revenue_evidence": (net_evidence(
+                conn, table, [{"name": n, "type": tp} for n, tp in info], revenue)
+                                 if revenue_basis == "net" and revenue else ""),
             "ambiguous_revenue": bool(paid and gross and paid != gross),
             "manual_mode": not amounts,
             "fallback": fallback_reason,

@@ -17,6 +17,34 @@ FIELDS = ("revenue_column", "excluded_revenue_columns", "status_column",
           "status_values", "time_field", "granularity", "grain_key")
 
 
+
+
+BUILTIN = {
+    "跨境电商订单（标准）": {
+        "revenue_column": "order_amount", "excluded_revenue_columns": ["shipping_fee", "pay_amount"],
+        "status_column": "status",
+        "status_values": {"计入销售": ["paid", "shipped", "delivered", "refunded"],
+                          "排除": ["cancelled"], "单列": []},
+        "time_field": "order_date", "granularity": "order", "grain_key": "order_id",
+        "saved_at": "内置",
+    },
+    "门店零售（标准）": {
+        "revenue_column": "实付金额", "excluded_revenue_columns": ["商品金额", "折扣金额"],
+        "status_column": "订单状态",
+        "status_values": {"计入销售": ["已完成"], "排除": ["已取消", "待付款"], "单列": ["已退款"]},
+        "time_field": "下单日期", "granularity": "item", "grain_key": "订单号",
+        "saved_at": "内置",
+    },
+    "酒店预订（标准）": {
+        "revenue_column": "房费", "excluded_revenue_columns": ["服务费", "优惠金额", "实付金额"],
+        "status_column": "预订状态",
+        "status_values": {"计入销售": ["已入住"], "排除": ["已取消", "待入住", "未到店"], "单列": []},
+        "time_field": "入住日期", "granularity": "order", "grain_key": "预订编号",
+        "saved_at": "内置",
+    },
+}
+
+
 def _load() -> dict:
     if not STORE.exists():
         return {"templates": {}}
@@ -29,7 +57,10 @@ def _load() -> dict:
 
 
 def list_templates() -> dict[str, dict]:
-    return _load()["templates"]
+    """内置模板 + 用户自定义；同名的用户模板优先。"""
+    merged = dict(BUILTIN)
+    merged.update(_load()["templates"])
+    return merged
 
 
 def save_template(name: str, fields: dict) -> dict:

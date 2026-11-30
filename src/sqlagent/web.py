@@ -51,6 +51,7 @@ def _payload(answer: Answer) -> dict:
         "understanding": answer.understanding,
         "checks": answer.checks,
         "basis": answer.basis,
+        "alternatives": answer.alternatives,
         "usage": answer.usage,
         "chart": answer.chart,
         "advice": answer.advice,
@@ -271,6 +272,79 @@ class Handler(BaseHTTPRequestHandler):
         self._remember_session(session_id, question, answer)
         return _payload(answer)
 
+
+    def _current_table(self):
+        """按数据源注册表定位 metadata（用绝对路径，避免相对路径/工作目录歧义）。"""
+        from .config import load_sources
+        source = self.agent.cfg.source
+        entry = load_sources().get(source, {})
+        meta_path = ROOT / entry.get("metadata", "")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        table = next(iter(meta["tables"]))
+        return meta_path, meta, table
+
+    def _prefer(self) -> None:
+        """采用备选口径：记成偏好覆盖，不动 metadata 文件。"""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            column = str(payload.get("column") or "").strip()
+            question = str(payload.get("question") or "").strip()
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        if not column:
+            self._json(400, {"ok": False, "error": "缺少 column"})
+            return
+        from .preferences import set_preference
+        source = self.agent.cfg.source
+        set_preference(source, "revenue_column", column)
+        Handler.agent = _build_agent(load_config(source=source))
+        answer_payload = self._ask_with_context(question, [], "") if question else None
+        self._json(200, {"ok": True, "revenue_column": column, "answer": answer_payload})
+
+    def _correct(self) -> None:
+        """一句话纠正口径：解析成偏好覆盖，重算当前问题。"""
+        from .correct import parse_correction
+        from .preferences import set_preference
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            text = str(payload.get("text") or "").strip()
+            question = str(payload.get("question") or "").strip()
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+
+        source = self.agent.cfg.source
+        catalog = self.agent.catalog
+        table = next(iter(catalog.tables.values()))
+        fields = {
+            "revenue_column": table.revenue_column,
+            "excluded_revenue_columns": list(table.excluded_revenue_columns),
+            "status_values": {label: list(values) for label, values in table.status_values},
+            "time_field": table.time_field,
+        }
+        columns = [c.name for c in table.columns]
+        updates, notes = parse_correction(text, fields, columns)
+        if not updates:
+            self._json(200, {"ok": False,
+                             "error": "没听懂这句纠正，换个说法（例如：用商品金额 / 不含运费 / 算上退款）"})
+            return
+
+        if updates.get("revenue_column"):
+            set_preference(source, "revenue_column", updates["revenue_column"])
+        if updates.get("status_values"):
+            set_preference(source, "status_included", updates["status_values"].get("计入销售", []))
+            set_preference(source, "status_excluded", updates["status_values"].get("排除", []))
+        if updates.get("time_field"):
+            set_preference(source, "time_field", updates["time_field"])
+
+        Handler.agent = _build_agent(load_config(source=source))
+        answer_payload = self._ask_with_context(question, [], "") if question else None
+        self._json(200, {"ok": True, "notes": notes,
+                         "rules": list(Handler.agent.catalog.rules), "answer": answer_payload})
+
     def _switch(self) -> None:
         """显式切换数据源；名字不存在就报错，不静默回落。"""
         try:
@@ -396,6 +470,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/templates":
             self._save_template()
             return
+        if self.path == "/api/prefer":
+            self._prefer()
+            return
+        if self.path == "/api/correct":
+            self._correct()
+            return
         if self.path == "/api/confirm":
             self._confirm()
             return
@@ -433,6 +513,11 @@ class Handler(BaseHTTPRequestHandler):
 
 def _build_agent(cfg: Config) -> SqlAgent:
     catalog = load_catalog(cfg.metadata_path)
+    try:
+        from .preferences import apply_to_catalog
+        catalog = apply_to_catalog(catalog, cfg.source)
+    except Exception:
+        pass
     conn = connect_ro(cfg.db_path)
     try:
         value_index = build_value_index(conn, catalog)
@@ -442,8 +527,11 @@ def _build_agent(cfg: Config) -> SqlAgent:
     cache = None
     try:
         from .cache import SqlCache, metadata_hash
-        cache = SqlCache(ROOT / "data" / ".cache" / f"{cfg.source}.json",
-                         metadata_hash(cfg.metadata_path))
+        from .preferences import get as get_preference
+        # 有口径偏好时禁用缓存：否则同一问题会命中旧 SQL，绕过用户的纠正
+        if not get_preference(cfg.source):
+            cache = SqlCache(ROOT / "data" / ".cache" / f"{cfg.source}.json",
+                             metadata_hash(cfg.metadata_path))
     except Exception:
         cache = None
     return SqlAgent(cfg, catalog, value_index, cache=cache)

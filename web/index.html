@@ -372,6 +372,19 @@ function render(data){
       <h2><span class="idx">0</span>结论 ${pill(data.status)}</h2>
       <div class="summary">${esc(data.summary)}</div>
       ${data.basis ? `<div class="basis-line">${esc(data.basis)}</div>` : ""}
+      <div class="basis-line" style="background:transparent;border-style:dotted">
+        数不对？直接说：
+        <input id="fix-text" type="text" placeholder="用商品金额 / 不含运费 / 算上退款"
+               style="width:260px;background:#1b2130;color:#e6ebf5;border:1px solid #2c3548;border-radius:6px;padding:4px 8px">
+        <button id="fix-go" style="background:#2c3548;color:#dfe7f5;border:0;border-radius:6px;padding:4px 10px;cursor:pointer">纠正</button>
+        <span id="fix-msg" style="color:#8fa0bb"></span>
+      </div>
+      ${(data.alternatives && data.alternatives.length)
+        ? `<div class="basis-line">其它口径：${data.alternatives.map(a =>
+            `${esc(a.label)} = <b>${Number(a.value).toLocaleString("zh-CN", {minimumFractionDigits:2})}</b>
+             <button class="use-alt" data-col="${esc(a.column)}" style="margin-left:8px;background:#2c3548;color:#dfe7f5;border:0;border-radius:6px;padding:2px 8px;cursor:pointer">用这个</button>`
+          ).join("　")}</div>`
+        : ""}
       <div class="meta">
         <span>返回 ${data.row_count} 行${data.truncated ? "（已截断）" : ""}</span>
         <span>查询 ${data.query_ms} ms</span>
@@ -428,6 +441,43 @@ function render(data){
   // 口径自检
   html += renderChecks(data.checks);
   out.innerHTML = html || `<div class="card empty-note">没有结果</div>`;
+
+  const src = $("source") && $("source").value;
+  document.querySelectorAll(".use-alt").forEach(btn => {
+    btn.onclick = async () => {
+      const resp = await fetch("/api/prefer", {
+        method: "POST",
+        headers: {"Content-Type": "application/json; charset=utf-8"},
+        body: JSON.stringify({source: src, column: btn.dataset.col, question: data.question}),
+      });
+      const out2 = await resp.json();
+      if (out2.ok && out2.answer) { render(out2.answer); }
+      else { alert("切换失败：" + (out2.error || "")); }
+    };
+  });
+
+  const fixGo = $("fix-go");
+  if (fixGo) {
+    fixGo.onclick = async () => {
+      const text = $("fix-text").value.trim();
+      if (!text) return;
+      $("fix-msg").textContent = "处理中…";
+      const resp = await fetch("/api/correct", {
+        method: "POST",
+        headers: {"Content-Type": "application/json; charset=utf-8"},
+        body: JSON.stringify({source: src, text, question: data.question}),
+      });
+      const out3 = await resp.json();
+      if (out3.ok) {
+        $("fix-msg").textContent = (out3.notes || []).join("；");
+        if (out3.answer) render(out3.answer);
+        refreshMeta();
+      } else {
+        $("fix-msg").textContent = out3.error || "没听懂";
+      }
+    };
+    $("fix-text").addEventListener("keydown", e => { if (e.key === "Enter") fixGo.click(); });
+  }
 }
 
 let HISTORY = [];
