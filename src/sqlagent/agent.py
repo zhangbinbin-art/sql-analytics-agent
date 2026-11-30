@@ -61,6 +61,7 @@ class Answer:
     consistency: list[str] = field(default_factory=list)
     basis: str = ""
     alternatives: list[dict] = field(default_factory=list)
+    filters: dict = field(default_factory=dict)
 
 
 class SqlAgent:
@@ -74,10 +75,11 @@ class SqlAgent:
         self.system_prompt = system_prompt or load_system_prompt()
 
     # ------------------------------------------------------------------
-    def ask(self, question: str, history: list[dict] | None = None) -> Answer:
+    def ask(self, question: str, history: list[dict] | None = None,
+            session_filters: dict | None = None) -> Answer:
         tracer = Tracer(TRACE_DIR, question) if self.cfg.trace else None
         try:
-            answer = self._run(question, tracer, history)
+            answer = self._run(question, tracer, history, session_filters=session_filters)
             if tracer is not None:
                 answer.trace_id = tracer.id
             return answer
@@ -85,7 +87,8 @@ class SqlAgent:
             if tracer is not None:
                 tracer.close("done")
 
-    def stream(self, question: str, history: list[dict] | None = None):
+    def stream(self, question: str, history: list[dict] | None = None,
+               session_filters: dict | None = None):
         """事件流：stage / token / done。给 SSE 用。
 
         Agent 内部是同步的，放进工作线程跑，主线程只负责把事件吐出来。
@@ -112,9 +115,21 @@ class SqlAgent:
             yield item
 
     def _run(self, question: str, tracer=None, history: list[dict] | None = None,
-             emit=None) -> Answer:
+             emit=None, session_filters: dict | None = None) -> Answer:
         started = time.perf_counter()
         answer = Answer(question=question, llm=self.llm.name)
+
+        # 会话筛选：本轮显式条件覆盖上一轮，未提及的沿用；"全部/不限"清除
+        from .filters import basis_note, describe, extract, merge as merge_filters
+        current_filters = extract(question, self.catalog, self.value_index)
+        merged_filters = merge_filters(session_filters, current_filters)
+        answer.filters = merged_filters
+        filter_sig = describe(merged_filters)
+        cache_key = f"{question}||{filter_sig}" if filter_sig else question
+        filter_line = ""
+        if merged_filters["dimensions"] or merged_filters["time"]:
+            filter_line = ("\n【会话筛选条件（必须体现在 WHERE 里，不能用上一轮的值代替）】"
+                           + describe(merged_filters))
 
         # 写操作意图：确定性拦截，不交给模型判断
         if is_write_request(question):
@@ -153,7 +168,7 @@ class SqlAgent:
         try:
             # ---- 语义缓存：相似问题直接复用上次的 SQL，省掉一次模型调用 ----
             if self.cache is not None:
-                hit = self.cache.get(question)
+                hit = self.cache.get(cache_key)
                 if hit and validate(hit, conn) is None:
                     try:
                         cached_result = run(conn, hit, self.cfg.max_rows, self.cfg.timeout_s)
@@ -163,6 +178,9 @@ class SqlAgent:
                         answer.sql = hit
                         answer.result = cached_result
                         answer.basis = describe_basis(hit, self.catalog, question)
+                        _note = basis_note(merged_filters)
+                        if _note:
+                            answer.basis = f"{answer.basis}｜{_note}" if answer.basis else _note
                         answer.alternatives = self._revenue_alternatives(conn, hit, question)
                         answer.cached = True
                         answer.attempts = 0
@@ -174,10 +192,17 @@ class SqlAgent:
                             emit("stage", name="cache")
                         return self._finish(answer, started)
 
-            prompt = build_user_prompt(question, retrieval, self.catalog,
+            effective_question = question
+            if merged_filters["dimensions"] or merged_filters["time"]:
+                effective_question = (
+                    question + "\n（会话筛选约束：" + describe(merged_filters)
+                    + "；上一轮的条件必须体现在 WHERE 里，本轮明确改了的以本轮为准）")
+            prompt = build_user_prompt(effective_question, retrieval, self.catalog,
                                        tables=tables,
                                        include_rules=self.cfg.use_rules,
                                        history=history)
+            if filter_line:
+                prompt = prompt + filter_line
             sql = ""
 
             # attempt 1 = 首轮生成；之后每一轮都是带错误上下文的重试
@@ -303,6 +328,19 @@ class SqlAgent:
                 try:
                     answer.result = run(conn, sql, self.cfg.max_rows, self.cfg.timeout_s)
                     answer.basis = describe_basis(sql, self.catalog, question)
+                    _missing = [f"{c}={v}" for c, v in (merged_filters.get("dimensions") or {}).items()
+                                if c and v and v.lower() not in (sql or "").lower()]
+                    if _missing and attempt <= self.cfg.max_rounds:
+                        prompt = build_repair_prompt(
+                            question, sql,
+                            "会话筛选没有落实：SQL 里没有 " + "、".join(_missing)
+                            + "。上一轮的条件必须写进 WHERE；本轮明确改了的以本轮为准。")
+                        if tracer:
+                            tracer.log("filter_missing", missing=_missing, attempt=attempt)
+                        continue
+                    _note = basis_note(merged_filters)
+                    if _note:
+                        answer.basis = f"{answer.basis}｜{_note}" if answer.basis else _note
                     answer.alternatives = self._revenue_alternatives(conn, sql, question)
                     if tracer:
                         tracer.log("execute", rows=answer.result.row_count,
@@ -342,7 +380,7 @@ class SqlAgent:
                 return self._finish(answer, started)
 
             if self.cache is not None and answer.sql:
-                self.cache.put(question, answer.sql)
+                self.cache.put(cache_key, answer.sql)
 
             self._enrich(answer, conn)
             answer.summary = self._summarize(answer)

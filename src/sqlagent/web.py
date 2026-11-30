@@ -264,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         if metrics:
             context["metric"] = metrics[0]
         context.update(extract_from_sql(answer.sql))
+        if getattr(answer, "filters", None):
+            context["filters"] = answer.filters       # 筛选条件随会话传递
         save(session_id, context)
 
     def _ask_with_context(self, question: str, history: list, session_id: str) -> dict:
@@ -271,9 +273,12 @@ class Handler(BaseHTTPRequestHandler):
         from .session import context_hint, get
 
         previous = get(session_id) if session_id else {}
+        # 换数据源后不继承上一轮的筛选条件
+        same_source = previous.get("source") == self.agent.cfg.source
+        inherited = previous.get("filters") if same_source else None
         hint = context_hint(previous, question) if previous else ""
         prompt_question = f"{question}\n（上下文提示：{hint}）" if hint else question
-        answer = self.agent.ask(prompt_question, history)
+        answer = self.agent.ask(prompt_question, history, session_filters=inherited)
         answer.question = question                      # 对外仍显示用户原问题
 
         self._remember_session(session_id, question, answer)
@@ -457,11 +462,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         from .session import context_hint, get
         previous = get(session_id) if session_id else {}
+        same_source = previous.get("source") == self.agent.cfg.source
+        inherited = previous.get("filters") if same_source else None
         hint = context_hint(previous, question) if previous else ""
         prompt_question = f"{question}\n（上下文提示：{hint}）" if hint else question
 
         try:
-            for event in self.agent.stream(prompt_question, history):
+            for event in self.agent.stream(prompt_question, history,
+                                           session_filters=inherited):
                 if event.get("type") == "done":
                     answer = event["answer"]
                     answer.question = question

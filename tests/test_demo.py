@@ -1073,6 +1073,41 @@ def test_multi_sheet(cfg, catalog, index) -> None:
     meta_path.unlink(missing_ok=True)
 
 
+def test_session_filters(cfg, catalog, index) -> None:
+    """会话筛选：继承、覆盖、清除。"""
+    print("\n24. 会话筛选继承")
+    from sqlagent.config import load_config
+    from sqlagent.execute import connect_ro
+    from sqlagent.filters import basis_note, describe, extract, merge
+    from sqlagent.retrieve import build_value_index
+    from sqlagent.schema import load_catalog
+
+    mcfg = load_config(source="母婴连锁_2026上半年_销售明细_可上传")
+    mcat = load_catalog(mcfg.metadata_path)
+    conn = connect_ro(mcfg.db_path)
+    try:
+        idx = build_value_index(conn, mcat)
+        first = merge(None, extract("天河店 2026 年上半年的销售额是多少？", mcat, idx))
+        check("识别门店与时间", first["dimensions"].get("门店") == "天河店"
+              and first["time"] == "2026年上半年", str(first))
+        check("首轮不算继承", "继承" not in basis_note(first), basis_note(first))
+
+        second = merge(first, extract("那各品类的销售额呢？", mcat, idx))
+        check("未提及的维度被继承", second["dimensions"].get("门店") == "天河店", str(second))
+        check("回显标注继承", "继承自上一轮" in basis_note(second), basis_note(second))
+
+        third = merge(second, extract("越秀店各品类的销售额呢？", mcat, idx))
+        check("本轮提到就覆盖", third["dimensions"].get("门店") == "越秀店", str(third))
+        check("回显标注覆盖", "本轮覆盖" in basis_note(third), basis_note(third))
+
+        fourth = merge(third, extract("全部门店各品类的销售额呢？", mcat, idx))
+        check("全部清除门店", "门店" not in fourth["dimensions"], str(fourth))
+        check("回显标注清除", "已清除" in basis_note(fourth), basis_note(fourth))
+        check("时间仍然继承", fourth["time"] == "2026年上半年", fourth["time"])
+    finally:
+        conn.close()
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -1108,6 +1143,7 @@ def main() -> int:
     test_semantics(cfg, catalog, index)
     test_preferences(cfg, catalog, index)
     test_multi_sheet(cfg, catalog, index)
+    test_session_filters(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:
