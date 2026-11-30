@@ -422,6 +422,61 @@ def test_basis(cfg, catalog, index) -> None:
     check("无 SQL 时返回空", describe_basis(None, shop) == "")
 
 
+def test_metadata_confirm(cfg, catalog, index) -> None:
+    """口径确认：草稿生成 → 用户确认 → 写回 metadata → 影响后续提问。"""
+    print("\n13. 口径确认流程")
+    import json
+    import tempfile
+    from pathlib import Path as P
+
+    from sqlagent.importer import apply_draft, build_draft, rules_from_fields
+
+    # 草稿能识别出关键字段
+    draft = build_draft(P("data/imports/hotel_2026.db"), "预订明细")
+    check("草稿识别营收列", draft["revenue_column"] == "房费", draft["revenue_column"])
+    check("草稿识别状态枚举", "已入住" in draft["status_values"]["计入销售"], str(draft["status_values"]))
+    check("草稿识别归期", draft["time_field"] == "入住日期", draft["time_field"])
+    check("草稿识别粒度与去重键", draft["granularity"] == "order" and draft["grain_key"] == "预订编号")
+
+    # 规则生成：必须是去重计数 + 状态过滤 + 左闭右开
+    rules, checks, metrics = rules_from_fields("t", {
+        "revenue_column": "实付金额", "excluded_revenue_columns": ["运费"],
+        "status_column": "状态", "status_values": {"计入销售": ["已完成"], "排除": ["已取消"]},
+        "time_field": "下单日期", "granularity": "item", "grain_key": "订单号"})
+    joined = "\n".join(rules)
+    check("规则含去重计数", "COUNT(DISTINCT 订单号)" in joined)
+    check("规则含状态枚举", "已取消" in joined and "已完成" in joined)
+    check("规则含左闭右开", "左闭右开" in joined)
+    check("checks 带营收列与禁用列",
+          checks.get("sales_amount_column") == "实付金额"
+          and "运费" in checks.get("forbidden_sales_columns", []))
+    check("指标生成了销售额", any(m["name"] == "销售额" for m in metrics))
+
+    # apply_draft 写回文件（用工作区临时目录，避开 Windows 沙箱对系统 temp 的删除限制）
+    tmp_dir = P("data") / ".tmp_confirm_test"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    if True:
+        meta_path = tmp_dir / "m.json"
+        meta_path.write_text(json.dumps({
+            "tables": {"t": {"name": "t", "comment": "", "columns": []}},
+            "rules": ["旧规则（自动推断）"], "checks": {}, "metrics": []}, ensure_ascii=False),
+            encoding="utf-8")
+        result = apply_draft(meta_path, {
+            "table": "t", "revenue_column": "实付金额", "excluded_revenue_columns": ["运费"],
+            "status_column": "状态", "status_values": {"计入销售": ["已完成"], "排除": ["已取消"]},
+            "time_field": "下单日期", "granularity": "item", "grain_key": "订单号"})
+        saved = json.loads(meta_path.read_text(encoding="utf-8"))
+        check("写回后可读回营收列", saved["tables"]["t"]["revenue_column"] == "实付金额")
+        check("写回后标记 confirmed", saved.get("confirmed") is True)
+        check("旧推断规则被替换", "旧规则（自动推断）" not in saved["rules"])
+        check("写回后 checks 生效", saved["checks"]["sales_amount_column"] == "实付金额")
+    for leftover in tmp_dir.glob("*"):
+        try:
+            leftover.unlink()
+        except OSError:
+            pass
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -446,6 +501,7 @@ def main() -> int:
     test_execution_layer(cfg, catalog, index)
     test_granularity(cfg, catalog, index)
     test_basis(cfg, catalog, index)
+    test_metadata_confirm(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

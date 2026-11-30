@@ -76,6 +76,7 @@ python run.py --source shop_q3 --serve
 | 歧义澄清 | `clarify.py` | 口径/时间/维度/客群，是否追问由 metadata 决定 |
 | 口径自检 | `consistency.py` | C1–C13，执行前核对金额列、状态、粒度、去重、汇率、履约 |
 | 口径回显 | `basis.py` | 每条结果附带「按什么列、排除哪些状态、按哪个日期归期」 |
+| 口径确认 | `importer.build_draft` / `apply_draft` | 上传后生成草稿口径，人工确认一次再写入 metadata |
 | 幻觉抑制 | `guard.py` + `NOT_SUPPORTED` | 写意图前置拦截；缺数据明确拒答 |
 | 多轮追问 | `agent.py` / `--chat` | 记住上一轮 SQL，接得住「那 2025 年呢」 |
 | 流式输出 | `agent.stream()` | SSE，首字约 1.3s |

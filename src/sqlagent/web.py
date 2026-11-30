@@ -103,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
             from .config import load_sources
             self._json(200, {"ok": True, "sources": load_sources(),
                              "current": self.agent.cfg.source if self.agent else ""})
+        elif self.path.startswith("/api/draft"):
+            self._draft()
         elif self.path == "/api/health":
             self._json(200, {"ok": True,
                              "model": self.agent.llm.name if self.agent else "",
@@ -110,6 +112,91 @@ class Handler(BaseHTTPRequestHandler):
                              "rules": list(self.agent.catalog.rules) if self.agent else []})
         else:
             self._send(404, b"not found", "text/plain; charset=utf-8")
+
+
+    def _draft(self) -> None:
+        """返回某数据源的「草稿口径」，供前端渲染确认卡片。"""
+        from urllib.parse import parse_qs, urlparse
+        from .importer import build_draft
+
+        query = parse_qs(urlparse(self.path).query)
+        source = (query.get("source") or [""])[0] or (self.agent.cfg.source if self.agent else "")
+        try:
+            cfg = load_config(source=source)
+            meta = json.loads(cfg.metadata_path.read_text(encoding="utf-8"))
+            table = next(iter(meta["tables"]))
+            draft = build_draft(cfg.db_path, table)
+            confirmed = bool(meta.get("confirmed"))
+            saved = {k: meta["tables"][table].get(k) for k in (
+                "granularity", "grain_key", "status_field", "status_values",
+                "time_field", "revenue_column", "excluded_revenue_columns")}
+        except Exception as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+
+        if confirmed:
+            draft.update({
+                "revenue_column": saved["revenue_column"] or draft["revenue_column"],
+                "excluded_revenue_columns": saved["excluded_revenue_columns"] or [],
+                "status_column": saved["status_field"] or draft["status_column"],
+                "status_values": saved["status_values"] or draft["status_values"],
+                "time_field": saved["time_field"] or draft["time_field"],
+                "granularity": saved["granularity"] or draft["granularity"],
+                "grain_key": saved["grain_key"] or draft["grain_key"],
+            })
+        self._json(200, {"ok": True, "source": source, "confirmed": confirmed,
+                         "draft": draft, "rules": list(meta.get("rules", []))})
+
+    def _confirm(self) -> None:
+        """应用用户确认/修改后的口径，写入 metadata 并记录 trace。"""
+        from .importer import apply_draft
+        from .agent import TRACE_DIR
+        from .trace import Tracer
+
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            source = str(payload.get("source") or "").strip()
+            fields = payload.get("fields") or {}
+        except (ValueError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "请求体不是合法 JSON"})
+            return
+        if not source or not fields.get("table"):
+            self._json(400, {"ok": False, "error": "缺少 source 或 table"})
+            return
+
+        try:
+            cfg = load_config(source=source)
+            before = json.loads(Path(cfg.metadata_path).read_text(encoding="utf-8"))
+            table = fields["table"]
+            old = {k: before["tables"][table].get(k) for k in (
+                "granularity", "grain_key", "status_field", "status_values",
+                "time_field", "revenue_column", "excluded_revenue_columns")}
+            result = apply_draft(cfg.metadata_path, fields)
+            Handler.agent = _build_agent(load_config(source=source))
+        except Exception as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+
+        changed = {k: {"from": old.get(k), "to": fields.get(mapped)}
+                   for k, mapped in (("revenue_column", "revenue_column"),
+                                     ("excluded_revenue_columns", "excluded_revenue_columns"),
+                                     ("status_field", "status_column"),
+                                     ("status_values", "status_values"),
+                                     ("time_field", "time_field"),
+                                     ("granularity", "granularity"),
+                                     ("grain_key", "grain_key"))
+                   if old.get(k) != fields.get(mapped)}
+        try:
+            tracer = Tracer(TRACE_DIR, f"口径确认：{source}")
+            tracer.log("metadata_confirmed", source=source, table=table,
+                       fields=fields, changed=changed)
+            trace_id = tracer.close("confirmed")
+        except Exception as exc:                       # trace 失败不影响口径写入
+            trace_id = f"trace 写入失败：{exc}"
+
+        self._json(200, {"ok": True, "source": source, "trace_id": trace_id,
+                         "changed": changed, "rules": result["rules"]})
 
     def _switch(self) -> None:
         """显式切换数据源；名字不存在就报错，不静默回落。"""
@@ -221,6 +308,9 @@ class Handler(BaseHTTPRequestHandler):
             pass                                        # 用户提前关页面，正常现象
 
     def do_POST(self) -> None:
+        if self.path == "/api/confirm":
+            self._confirm()
+            return
         if self.path == "/api/switch":
             self._switch()
             return

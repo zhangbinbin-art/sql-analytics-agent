@@ -484,6 +484,218 @@ def import_file(path: Path, source: str | None = None, title: str | None = None,
                         rules_count=len(payload["rules"]))
 
 
+
+
+# ---------------------------------------------------------------------------
+# 口径确认：生成草稿、应用用户确认结果
+# ---------------------------------------------------------------------------
+
+QUANTITY_HINTS = ("数量", "件数", "间夜", "销量", "qty", "quantity", "nights")
+DIMENSION_HINTS = ("城市", "省份", "门店", "渠道", "类目", "品类", "会员", "房型", "客源",
+                   "支付方式", "销售员", "酒店", "站点", "会员等级", "商品类目")
+
+
+def build_draft(db_path: Path, table: str) -> dict:
+    """扫描列名与取值，生成可编辑的「草稿口径」。"""
+    conn = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
+    try:
+        info = [(r[1], r[2]) for r in conn.execute(f'PRAGMA table_info("{table}")')]
+        names = [n for n, _ in info]
+        rows = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+
+        numeric, text_cols = [], []
+        for name, ctype in info:
+            if (ctype or "").upper() in ("INTEGER", "REAL", "NUMERIC"):
+                numeric.append(name)
+            else:
+                text_cols.append(name)
+
+        def total(col):
+            try:
+                return conn.execute(f'SELECT COALESCE(SUM("{col}"),0) FROM "{table}"').fetchone()[0] or 0
+            except sqlite3.Error:
+                return 0
+
+        amounts = []
+        for col in numeric:
+            low = col.lower()
+            if any(w in low for w in MONEY_WORDS) and not any(w in low for w in MONEY_EXCLUDE):
+                amounts.append({"name": col, "total": round(float(total(col)), 2)})
+        amounts.sort(key=lambda x: -x["total"])
+        revenue = amounts[0]["name"] if amounts else ""
+
+        # 选列规则：有运费/服务费 → 取毛额；只有折扣 → 取实付；否则取总额最大的
+        has_fee = any(any(w in c.lower() for w in ("运费", "服务费", "shipping", "service"))
+                      for c in names)
+        gross = next((a["name"] for a in amounts
+                      if not any(w in a["name"] for w in ("实付", "paid"))), "")
+        paid = next((c for c in names if any(w in c.lower() for w in ("实付", "pay_amount", "paid_amount"))), "")
+        has_discount = any(any(w in c.lower() for w in DISCOUNT_WORDS) for c in names)
+        if has_fee and gross:
+            revenue = gross
+        elif paid and has_discount and not has_fee:
+            revenue = paid
+        elif gross:
+            revenue = gross
+
+        excluded_pool = [c for c in names
+                         if any(w in c.lower() for w in MONEY_EXCLUDE) and c in numeric
+                         and c != revenue]
+
+        quantities = [c for c in numeric if any(w in c.lower() for w in QUANTITY_HINTS)]
+
+        status_col = _pick(names, STATUS_HINTS)
+        status_map = {"计入销售": [], "排除": [], "单列": []}
+        if status_col:
+            values = [str(r[0]) for r in conn.execute(
+                f'SELECT DISTINCT "{status_col}" FROM "{table}" LIMIT 50').fetchall() if r[0] is not None]
+            for value in values:
+                if any(w in value for w in CANCEL_WORDS):
+                    status_map["排除"].append(value)
+                elif any(w in value for w in PENDING_WORDS):
+                    status_map["排除"].append(value)
+                elif "未到店" in value or "no-show" in value.lower():
+                    status_map["单列"].append(value)
+                elif any(w in value for w in ("完成", "入住", "支付", "发货", "签收", "已退款")):
+                    status_map["计入销售"].append(value)
+                else:
+                    status_map["单列"].append(value)
+
+        date_cols = [c for c in names if any(w in c.lower() for w in DATE_HINTS)]
+        dimensions = [c for c in text_cols
+                      if any(w in c for w in DIMENSION_HINTS)
+                      or 0 < conn.execute(
+                          f'SELECT COUNT(DISTINCT "{c}") FROM "{table}"').fetchone()[0] <= 50]
+
+        grain_key = _pick(names, ID_HINTS) or _pick(names, ID_EXTRA) or ""
+        granularity = "order"
+        if grain_key:
+            distinct = conn.execute(f'SELECT COUNT(DISTINCT "{grain_key}") FROM "{table}"').fetchone()[0]
+            if distinct and rows > distinct * 1.2:
+                granularity = "item"
+
+        return {
+            "table": table, "rows": rows,
+            "amount_candidates": amounts,
+            "revenue_column": revenue,
+            "excluded_revenue_columns": excluded_pool,
+            "quantity_columns": quantities,
+            "status_column": status_col,
+            "status_values": status_map,
+            "time_candidates": date_cols,
+            "time_field": _guess_time_field(date_cols),
+            "dimension_columns": dimensions[:8],
+            "granularity": granularity,
+            "grain_key": grain_key,
+            "grain_candidates": [c for c in names if c in (grain_key,) or any(
+                w in c.lower() for w in ("id", "号", "编号"))],
+        }
+    finally:
+        conn.close()
+
+
+def _guess_time_field(candidates: list[str]) -> str:
+    for hint in ("入住日期", "下单日期", "预订日期", "支付日期", "日期"):
+        for col in candidates:
+            if col == hint:
+                return col
+    for hint in ("入住", "下单", "预订"):
+        for col in candidates:
+            if hint in col:
+                return col
+    return candidates[0] if candidates else ""
+
+
+def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[dict]]:
+    """根据用户确认的字段生成规则/自检/指标（不带「自动推断」字样）。"""
+    rules: list[str] = []
+    revenue = fields.get("revenue_column") or ""
+    excluded = [c for c in fields.get("excluded_revenue_columns") or [] if c != revenue]
+    status_col = fields.get("status_column") or ""
+    status = fields.get("status_values") or {}
+    included = list(status.get("计入销售") or [])
+    excluded_status = list(status.get("排除") or [])
+    separate = list(status.get("单列") or [])
+    time_field = fields.get("time_field") or ""
+    grain_key = fields.get("grain_key") or ""
+    granularity = fields.get("granularity") or "order"
+
+    if revenue:
+        rules.append(f"销售额 / 营收 = SUM({revenue})。")
+        for col in excluded:
+            rules.append(f"{col} 不计入销售额（不在营收口径内）。")
+    if status_col and (included or excluded_status):
+        parts = []
+        if included:
+            parts.append(f"计入销售：{'、'.join(included)}")
+        if excluded_status:
+            parts.append(f"排除：{'、'.join(excluded_status)}")
+        if separate:
+            parts.append(f"单列统计：{'、'.join(separate)}")
+        rules.append(f"状态列是 {status_col}；" + "；".join(parts) + "。")
+    if grain_key:
+        rules.append(f"订单数 = COUNT(DISTINCT {grain_key})。")
+        if revenue:
+            rules.append(f"客单价 = SUM({revenue}) * 1.0 / COUNT(DISTINCT {grain_key})"
+                         "（SQLite 整数相除会截断，必须乘 1.0）。")
+    if time_field:
+        rules.append(f"归期字段是 {time_field}；时间范围一律左闭右开："
+                     ">= 起始日 AND < 次日/次月 1 日。")
+    rules.append("所有汇总/计数/件数类指标沿用销售额的状态过滤。")
+    rules.append("排名类问题返回全部结果；只有题面写 Top N 才 LIMIT。")
+
+    checks = {"order_table": table}
+    if revenue:
+        checks["sales_amount_column"] = revenue
+        checks["forbidden_sales_columns"] = excluded
+    if status_col:
+        checks["status_column"] = status_col
+        if included:
+            checks["status_filter"] = f"{status_col} IN ({', '.join(repr(v) for v in included)})"
+        elif excluded_status:
+            checks["status_filter"] = f"{status_col} NOT IN ({', '.join(repr(v) for v in excluded_status)})"
+
+    metrics = []
+    if revenue:
+        cond = ""
+        if status_col and included:
+            cond = f" where {status_col} in ({', '.join(repr(v) for v in included)})"
+        metrics.append({"name": "销售额", "aliases": ["销售额", "GMV", "营收", "收入", "成交额"],
+                        "definition": f"sum({revenue}){cond}", "ambiguous": False, "tables": [table]})
+    if revenue and grain_key:
+        metrics.append({"name": "客单价", "aliases": ["客单价", "AOV"],
+                        "definition": f"sum({revenue})/count(distinct {grain_key})",
+                        "ambiguous": False, "tables": [table]})
+    return rules, checks, metrics
+
+
+def apply_draft(metadata_path: Path, fields: dict) -> dict:
+    """把用户确认的口径写回 metadata.json，并重建规则/自检/指标。"""
+    metadata_path = Path(metadata_path)
+    meta = json.loads(metadata_path.read_text(encoding="utf-8"))
+    table = fields["table"]
+    target = meta["tables"][table]
+    target.update({
+        "granularity": fields.get("granularity", "order"),
+        "grain_key": fields.get("grain_key", ""),
+        "status_field": fields.get("status_column", ""),
+        "status_values": fields.get("status_values", {}),
+        "time_field": fields.get("time_field", ""),
+        "revenue_column": fields.get("revenue_column", ""),
+        "excluded_revenue_columns": fields.get("excluded_revenue_columns", []),
+    })
+
+    rules, checks, metrics = rules_from_fields(table, fields)
+    # 保留人工规则，替换掉旧的推断规则
+    manual = [r for r in meta.get("rules", []) if "（自动推断" not in r and r not in rules]
+    meta["rules"] = rules + manual
+    meta["checks"] = {**meta.get("checks", {}), **checks}
+    meta["metrics"] = metrics
+    meta["confirmed"] = True
+    metadata_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"rules": rules, "checks": checks, "metrics": metrics}
+
+
 def _count_rows(db_path: Path, table: str) -> int:
     try:
         conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)

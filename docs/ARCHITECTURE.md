@@ -117,7 +117,23 @@ shop_q3 的销售额是 `pay_amount`、禁用 `amount`（折扣率场景除外�
 
 第 2 轮起不再加 few-shot，避免上下文过长导致自我循环。
 
-## 五、口径回显（确定性）
+## 五、口径确认流程
+
+```
+上传表格 → build_draft(db, table) 生成草稿
+            ├─ 金额候选（按总额排序，剔除优惠/运费/服务费/实付）
+            ├─ 数量列 / 状态列及枚举 / 日期候选 / 维度列
+            └─ 粒度（行数 vs 去重键）与去重键
+        → 网页「口径确认」卡片（可改）
+        → apply_draft(metadata_path, fields) 写回 metadata
+            ├─ 表级声明（granularity / grain_key / status_* / time_field / revenue_column）
+            └─ 重建 rules / checks / metrics
+        → trace 记录 metadata_confirmed（旧值 → 新值），--replay 可见
+```
+
+未确认时用的是推断口径并带警告；确认后 `metadata.confirmed=true`，之后所有提问都用这套口径。
+
+## 六、口径回显（确定性）
 
 `basis.describe_basis(sql, catalog)` 从 **metadata 声明 + 实际 SQL** 推导一句话口径，
 不经过模型，所以不会被"发挥"：
@@ -129,7 +145,7 @@ shop_q3 的销售额是 `pay_amount`、禁用 `amount`（折扣率场景除外�
 
 改动状态过滤条件，这行文字会跟着变——这也是验收方式：它必须与 SQL 一致。
 
-## 六、可观测性
+## 七、可观测性
 
 每次提问写 `traces/<时间戳>-<id>.jsonl`，事件包括：
 `start / guard / clarify / cache_hit / retrieve / generate / sql / validate_fail /
@@ -137,7 +153,7 @@ consistency / execute / execute_fail / extract_fail / end`。
 
 `python run.py --replay <id>` 按时间轴重放，用于复盘和演示。
 
-## 七、为什么不用框架
+## 八、为什么不用框架
 
 - 状态机只有 5 个分支，手写 200 行可读、可断点、可单测；
 - LangGraph 之类的抽象会把「哪一步出错」藏在框架回调里，而本项目最需要定位的恰恰是这一步；

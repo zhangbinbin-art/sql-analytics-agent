@@ -135,6 +135,17 @@
   .basis-text { font-size: 13px; color: #9fb0c9; line-height: 1.7; margin: 0; }
   .basis-line{margin-top:12px;padding:10px 12px;border-radius:8px;background:rgba(124,150,255,.08);
     border:1px dashed rgba(124,150,255,.35);font-size:13px;color:#9fb0c9;line-height:1.7}
+  .confirm-panel{margin:14px 0;padding:16px 18px;border-radius:12px;background:rgba(124,150,255,.07);
+    border:1px solid rgba(124,150,255,.3)}
+  .confirm-panel h3{margin:0 0 10px;font-size:15px}
+  .confirm-row{display:flex;gap:10px;align-items:center;margin:8px 0;flex-wrap:wrap;font-size:13px}
+  .confirm-row label{min-width:96px;color:#9fb0c9}
+  .confirm-row select,.confirm-row input[type=text]{background:#1b2130;color:#e6ebf5;border:1px solid #2c3548;
+    border-radius:8px;padding:5px 9px;font-size:13px}
+  .confirm-row input[type=text]{min-width:220px}
+  .confirm-actions{margin-top:12px;display:flex;gap:10px;align-items:center}
+  .confirm-actions button{background:#3b6cf6;color:#fff;border:0;border-radius:8px;padding:8px 16px;cursor:pointer}
+  .confirm-hint{font-size:12px;color:#7f8ea8}
 </style>
 </head>
 <body>
@@ -150,6 +161,8 @@
       <span class="badge" id="badge">连接中…</span>
     </div>
   </header>
+
+  <div id="confirm-panel" class="confirm-panel" hidden></div>
 
   <details class="rules" id="upload">
     <summary>用自己的数据：上传 CSV / Excel 表格</summary>
@@ -529,7 +542,8 @@ async function uploadFile(file){
     status.style.color = "var(--ok)";
     HISTORY = [];
     $("q").value = "";
-    $("out").innerHTML = `<div class="card"><h2>数据已就绪</h2>
+    showDraft(data.source);
+        $("out").innerHTML = `<div class="card"><h2>数据已就绪</h2>
       <div class="summary">表：${data.tables.map(esc).join("、")}<br>
       列：${Object.values(data.columns).flat().map(esc).join("、")}</div>
       <div class="meta"><span>试着问：这份数据一共有多少行？</span></div></div>`;
@@ -604,6 +618,88 @@ if (initial) { $("q").value = initial; ask(); }
       }
     });
   });
+
+  // ---- 口径确认面板 ----
+  async function showDraft(source) {
+    const panel = $("confirm-panel");
+    if (!panel) return;
+    const res = await fetch("/api/draft?source=" + encodeURIComponent(source));
+    const data = await res.json();
+    if (!data.ok) { panel.hidden = true; return; }
+    const d = data.draft;
+    const amountOpts = d.amount_candidates
+      .map(a => `<option value="${esc(a.name)}" ${a.name === d.revenue_column ? "selected" : ""}>${esc(a.name)}（合计 ${a.total}）</option>`)
+      .join("");
+    const exclNames = Array.from(new Set([...(d.excluded_revenue_columns || [])]))
+      .filter(n => n !== d.revenue_column);
+    const exclBoxes = exclNames
+      .map(c => `<label style="min-width:auto"><input type="checkbox" class="excl" value="${esc(c)}" checked> ${esc(c)}</label>`)
+      .join("");
+    const timeOpts = (d.time_candidates || [])
+      .map(c => `<option value="${esc(c)}" ${c === d.time_field ? "selected" : ""}>${esc(c)}</option>`)
+      .join("");
+    const grainOpts = (d.grain_candidates || [])
+      .map(c => `<option value="${esc(c)}" ${c === d.grain_key ? "selected" : ""}>${esc(c)}</option>`)
+      .join("");
+    const st = d.status_values || {};
+
+    panel.innerHTML = `
+      <h3>确认口径：${esc(d.table)}（${d.rows} 行）</h3>
+      <div class="confirm-row"><label>营收列</label>
+        <select id="cf-revenue">${amountOpts}</select>
+        <span class="confirm-hint">销售额/收入用它；运费、优惠、实付等勾在下面</span></div>
+      <div class="confirm-row"><label>不计入营收</label>${exclBoxes || "<span class=confirm-hint>无</span>"}</div>
+      <div class="confirm-row"><label>状态列</label>
+        <input type="text" id="cf-status" value="${esc(d.status_column || "")}" placeholder="如 订单状态">
+      </div>
+      <div class="confirm-row"><label>计入销售</label>
+        <input type="text" id="cf-include" value="${esc((st["计入销售"] || []).join(", "))}">
+        <label>排除</label><input type="text" id="cf-exclude" value="${esc((st["排除"] || []).join(", "))}">
+        <label>单列</label><input type="text" id="cf-separate" value="${esc((st["单列"] || []).join(", "))}"></div>
+      <div class="confirm-row"><label>归期字段</label>
+        <select id="cf-time">${timeOpts}</select>
+        <span class="confirm-hint">收入按哪个日期归属；时间范围左闭右开</span></div>
+      <div class="confirm-row"><label>表粒度</label>
+        <select id="cf-grain-type">
+          <option value="order" ${d.granularity === "order" ? "selected" : ""}>一单一行（order）</option>
+          <option value="item" ${d.granularity === "item" ? "selected" : ""}>一单多行明细（item）</option>
+        </select>
+        <label>去重键</label><select id="cf-grain-key">${grainOpts}</select></div>
+      <div class="confirm-actions">
+        <button id="cf-save">确认口径</button>
+        <span class="confirm-hint" id="cf-msg"></span>
+      </div>`;
+
+    panel.hidden = false;
+    $("cf-save").onclick = async () => {
+      const split = (v) => v.split(",").map(s => s.trim()).filter(Boolean);
+      const fields = {
+        table: d.table,
+        revenue_column: $("cf-revenue").value,
+        excluded_revenue_columns: Array.from(document.querySelectorAll(".excl:checked")).map(x => x.value),
+        status_column: $("cf-status").value.trim(),
+        status_values: {
+          "计入销售": split($("cf-include").value),
+          "排除": split($("cf-exclude").value),
+          "单列": split($("cf-separate").value),
+        },
+        time_field: $("cf-time").value,
+        granularity: $("cf-grain-type").value,
+        grain_key: $("cf-grain-key").value,
+      };
+      const resp = await fetch("/api/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({ source, fields }),
+      });
+      const out = await resp.json();
+      $("cf-msg").textContent = out.ok
+        ? `已保存，共 ${out.rules.length} 条规则（trace ${out.trace_id}）`
+        : ("保存失败：" + (out.error || ""));
+      if (out.ok) loadSources(source);
+    };
+  }
 </script>
+
 </body>
 </html>

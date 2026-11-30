@@ -196,6 +196,10 @@ def _replay(trace_id: str) -> int:
         t = event.get("t", 0)
         if step == "start":
             print(f"[{t:>6.2f}s] 问题：{event.get('question', '')}")
+        elif step == "metadata_confirmed":
+            print(f"[{t:>6.2f}s] 口径确认：{event.get('source')} / {event.get('table')}")
+            for key, val in (event.get("changed") or {}).items():
+                print(f"           {key}: {val.get('from')} → {val.get('to')}")
         elif step == "guard":
             print(f"[{t:>6.2f}s] 写操作闸门：拦截（未调用模型）")
         elif step == "clarify":
