@@ -28,7 +28,7 @@ def describe_basis(sql: str | None, catalog: Catalog, question: str = "") -> str
         prefix = f"{table.name}." if len(tables_in_sql) > 1 else ""
 
         # 营收列
-        if table.revenue_column and table.revenue_column.lower() in low:
+        if table.revenue_column:
             excluded = ""
             if table.excluded_revenue_columns:
                 present = [c for c in table.excluded_revenue_columns if c.lower() in low]
@@ -36,17 +36,45 @@ def describe_basis(sql: str | None, catalog: Catalog, question: str = "") -> str
                     excluded = "（另引用：" + "、".join(present) + "）"
                 else:
                     excluded = "（不含 " + "、".join(table.excluded_revenue_columns) + "）"
-            pieces.append(f"{prefix}营收列={table.revenue_column}{excluded}")
+            note = "" if table.revenue_column.lower() in low else "（注：SQL 未使用该列）"
+            pieces.append(f"{prefix}营收列={table.revenue_column}{excluded}{note}")
 
         # 状态口径
         if table.status_field and table.status_field.lower() in low:
-            # 单列（如已退款）金额也计入销售额，回显要带上
             counted = (*table.status_included, *table.status_of("单列"))
-            used = [v for v in (*counted, *table.excluded_status) if v.lower() in low]
-            if used:
-                pieces.append(f"{prefix}状态={'/'.join(used)}")
+            excluded_set = tuple(table.excluded_status)
+            field = rf'["\[]?{re.escape(table.status_field)}["\]]?'   # 允许带引号
+            has_not_in = re.search(rf"{field}\s+not\s+in\s*\(", sql, re.IGNORECASE)
+            has_in = re.search(rf"{field}\s+in\s*\(", sql, re.IGNORECASE)
+            has_neq = re.search(rf"{field}\s*(?:<>|!=)\s*'", sql)
+            eq_values = re.findall(rf"{field}\s*=\s*'([^']+)'", sql)
+            if eq_values:
+                value = eq_values[0]
+                if value in counted:
+                    pieces.append(f"{prefix}状态=计入（{value}）")
+                elif value in excluded_set:
+                    pieces.append(f"{prefix}状态=排除（{value}）⚠ 与口径相反")
+                else:
+                    pieces.append(f"{prefix}状态={value}")
+            elif has_not_in or has_neq:
+                values = [v for v in excluded_set if v.lower() in low]
+                shown = "、".join(values) if values else "、".join(excluded_set)
+                pieces.append(f"{prefix}状态=排除（不等于 {shown}）")
+            elif has_in:
+                used = [v for v in (*counted, *excluded_set) if v.lower() in low]
+                counted_used = [v for v in used if v in counted]
+                if counted_used:
+                    pieces.append(f"{prefix}状态=计入（{'/'.join(counted_used)}）")
+                else:
+                    pieces.append(f"{prefix}状态=按 {table.status_field} 过滤")
             else:
                 pieces.append(f"{prefix}状态=按 {table.status_field} 过滤")
+
+            # 口径声明与 SQL 不一致时明确提示（防止"卡片配了 A、实际算了 B"）
+            single_ok = len(counted) == 1 and eq_values and eq_values[0] in counted
+            if counted and not has_not_in and not has_neq and not single_ok:
+                if not has_in:
+                    pieces.append("⚠ 状态过滤未按口径声明写成 IN (...)")
 
         # 归期字段与时间范围
         if table.time_field and table.time_field.lower() in low:

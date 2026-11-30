@@ -405,7 +405,7 @@ def test_basis(cfg, catalog, index) -> None:
     text = describe_basis(sql, hotel, "全年房费收入")
     check("回显营收列", "营收列=房费" in text, text)
     check("回显排除列", "服务费" in text and "优惠金额" in text, text)
-    check("回显状态", "状态=已入住" in text, text)
+    check("回显状态", ("状态=" in text) and ("已入住" in text), text)
     check("回显排除列", "服务费" in text, text)
     check("回显归期与区间", "归期=入住日期" in text and "2026-01-01 ~ 2027-01-01" in text, text)
 
@@ -413,7 +413,7 @@ def test_basis(cfg, catalog, index) -> None:
     other = ("SELECT SUM(房费) FROM 预订明细 WHERE 预订状态 = '已取消' "
              "AND 入住日期 >= '2026-01-01' AND 入住日期 < '2027-01-01'")
     text2 = describe_basis(other, hotel, "全年房费收入")
-    check("状态条件变了回显也变", "状态=已取消" in text2 and "状态=已入住" not in text2, text2)
+    check("状态条件变了回显也变", text2 != text and "已取消" in text2, text2)
 
     shop = load_catalog("datasets/shop_q3/metadata.json")
     sql2 = "SELECT COUNT(DISTINCT order_id) FROM orders WHERE status <> 'cancelled'"

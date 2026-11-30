@@ -166,6 +166,26 @@ class Handler(BaseHTTPRequestHandler):
                     item = apply_to_draft(item, template_name)
                 drafts.append({"name": name, "draft": item})
             draft = next(d for d in drafts if d["name"] == table)["draft"]
+            # 卡片必须显示「实际会用」的口径：把口径偏好覆盖进来，避免卡片与结果对不上
+            try:
+                from .preferences import get as _get_pref
+                pref = _get_pref(source)
+                if pref.get("revenue_column"):
+                    draft["revenue_column"] = pref["revenue_column"]
+                if pref.get("excluded_revenue_columns") is not None:
+                    draft["excluded_revenue_columns"] = list(pref["excluded_revenue_columns"])
+                if pref.get("status_included") is not None:
+                    draft["status_values"] = {
+                        "计入销售": list(pref["status_included"]),
+                        "排除": list(pref.get("status_excluded") or []),
+                        "单列": list((draft.get("status_values") or {}).get("单列") or []),
+                    }
+                if pref.get("time_field"):
+                    draft["time_field"] = pref["time_field"]
+                if pref:
+                    draft["preference_applied"] = True
+            except Exception:
+                pass
             confirmed = bool(meta.get("confirmed"))
             saved = {k: meta["tables"][table].get(k) for k in (
                 "granularity", "grain_key", "status_field", "status_values",
@@ -308,6 +328,15 @@ class Handler(BaseHTTPRequestHandler):
         table = next(iter(meta["tables"]))
         return meta_path, meta, table
 
+
+    def _clear_cache(self) -> None:
+        """口径变了就清掉语义缓存，避免命中旧 SQL。"""
+        try:
+            for path in (ROOT / "data" / ".cache").glob("*.json"):
+                path.unlink()
+        except Exception:
+            pass
+
     def _reset_draft(self) -> None:
         """把口径恢复为按数据重新推断：清掉该表的声明，取消 confirmed。"""
         from .importer import build_draft
@@ -332,6 +361,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             meta["confirmed"] = False
             meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._clear_cache()
             Handler.agent = _build_agent(load_config(source=cfg.source))
         except Exception as exc:
             self._json(400, {"ok": False, "error": str(exc)})
@@ -354,6 +384,7 @@ class Handler(BaseHTTPRequestHandler):
         from .preferences import set_preference
         source = self.agent.cfg.source
         set_preference(source, "revenue_column", column)
+        self._clear_cache()
         Handler.agent = _build_agent(load_config(source=source))
         answer_payload = self._ask_with_context(question, [], "") if question else None
         self._json(200, {"ok": True, "revenue_column": column, "answer": answer_payload})
@@ -398,6 +429,7 @@ class Handler(BaseHTTPRequestHandler):
         if updates.get("time_field"):
             set_preference(source, "time_field", updates["time_field"])
 
+        self._clear_cache()
         Handler.agent = _build_agent(load_config(source=source))
         answer_payload = self._ask_with_context(question, [], "") if question else None
         self._json(200, {"ok": True, "notes": notes,

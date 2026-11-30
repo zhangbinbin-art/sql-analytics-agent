@@ -141,8 +141,8 @@ def check(sql: str, question: str, catalog: Catalog,
             if tax_hint and any(tax_hint in c.name for c in tb.columns):
                 continue
             # C17：销售额必须对声明的营收列求和
-            if not re.search(rf"sum\s*\(\s*(?:[a-z_\u4e00-\u9fff]+\s*\.\s*)?"
-                             rf"{re.escape(tb.revenue_column.lower())}\b", lowered):
+            rev = rf'["\[]?{re.escape(tb.revenue_column.lower())}["\]]?'
+            if not re.search(rf"sum\s*\(\s*(?:[a-z_\u4e00-\u9fff]+\s*\.\s*)?{rev}", lowered):
                 issues.append(CheckIssue(
                     "C17", f"销售额必须用 SUM({tb.revenue_column})，"
                            f"当前 SQL 没有对 {tb.revenue_column} 求和。"))
@@ -151,10 +151,11 @@ def check(sql: str, question: str, catalog: Catalog,
             if tb.status_field and counted:
                 field = tb.status_field.lower()
                 if field in lowered:
-                    has_in = re.search(rf"{re.escape(field)}\s+in\s*\(", lowered)
+                    field_pat = rf'["\[]?{re.escape(field)}["\]]?'
+                    has_in = re.search(rf"{field_pat}\s+in\s*\(", lowered)
                     # 只有一个计入状态时，等号写法与 IN 等价
                     single_eq = (len(counted) == 1 and re.search(
-                        rf"{re.escape(field)}\s*=\s*'{re.escape(counted[0].lower())}'", lowered))
+                        rf"{field_pat}\s*=\s*'{re.escape(counted[0].lower())}'", lowered))
                     missing = [v for v in counted if v.lower() not in lowered]
                     if not (has_in or single_eq) or (has_in and missing):
                         issues.append(CheckIssue(
@@ -184,6 +185,27 @@ def check(sql: str, question: str, catalog: Catalog,
                     "C20", f"退款率的分母应包含全部有效订单（{'、'.join(sorted(counted)) or '全部'}），"
                            f"不能只统计「{eq_values[0]}」。"))
             break
+
+    # ---- 6h. 状态过滤不能反转：等于/不含 的写法和声明枚举对不上（C22）----
+    for tb in tables:
+        if not tb.status_field:
+            continue
+        field = rf'["\[]?{re.escape(tb.status_field)}["\]]?'
+        counted = {v for v in (*tb.status_included, *tb.status_of("单列"))}
+        excluded_set = {v for v in tb.excluded_status}
+        eq_values = re.findall(rf"{field}\s*=\s*'([^']+)'", sql)
+        inverted = [v for v in eq_values if v in excluded_set and v not in counted]
+        if inverted:
+            issues.append(CheckIssue(
+                "C22", f"状态过滤写反了：SQL 只统计「{inverted[0]}」（这是排除项），"
+                       f"应写成 {tb.status_field} IN ({', '.join(repr(v) for v in sorted(counted))})。"))
+        not_in = re.search(rf"{field}\s+not\s+in\s*\(([^)]*)\)", sql, re.IGNORECASE)
+        if not_in and counted:
+            values = set(re.findall(r"'([^']*)'", not_in.group(1)))
+            if not values & counted:
+                issues.append(CheckIssue(
+                    "C22", f"状态过滤反转：NOT IN 里没有任何计入销售的状态"
+                           f"（{'、'.join(sorted(counted))}），统计不到有效订单。"))
 
     # ---- 6g. 值必须真实存在：SQL 里的状态/维度字面量要在数据里（C21）----
     if known_values:
