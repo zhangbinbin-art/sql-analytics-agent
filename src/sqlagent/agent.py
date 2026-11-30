@@ -212,7 +212,11 @@ class SqlAgent:
                     answer._refusals = refusal_attempts
                     # 只在「问题里的指标确实在 schema 里有定义」时才怀疑是偶发拒答并重试；
                     # 真缺字段（如营销 ROI 缺广告花费）一次就采纳，避免浪费调用。
-                    suspicious = bool(self.catalog.match_metrics(question))
+                    # 预测/未来类问题本来就不该回答，不要重试
+                    forecast = any(word in question for word in (
+                        "预测", "预估", "未来", "下个", "明年", "趋势", "将会"))
+                    suspicious = (bool(self.catalog.match_metrics(question))
+                                  and not forecast)
                     if suspicious and refusal_attempts <= 2:
                         if tracer:
                             tracer.log("refusal_retry", attempt=refusal_attempts,

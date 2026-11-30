@@ -35,6 +35,28 @@ def build_user_prompt(question: str, retrieval: Retrieval, catalog: Catalog,
         parts.append("【全局口径规则（优先级最高，必须遵守）】\n"
                      + "\n".join(f"- {rule}" for rule in catalog.rules))
 
+    # 已经人工确认过口径的库：把关键约束显式拼进提示词，不依赖模型自己读规则
+    if getattr(catalog, "confirmed", False):
+        lines = []
+        for table in catalog.tables.values():
+            if not table.revenue_column:
+                continue
+            forbidden = [c for c in table.excluded_revenue_columns if c != table.revenue_column]
+            line = f"- 销售额必须用 SUM({table.revenue_column})"
+            if forbidden:
+                line += f"；禁止对 {'、'.join(forbidden)} 求和"
+            lines.append(line)
+            counted = [*table.status_included, *table.status_of("单列")]
+            if table.status_field and counted:
+                values = "、".join(f"'{v}'" for v in counted)
+                lines.append(f"- 状态过滤必须写成 {table.status_field} IN ({values})；"
+                             "禁止只写 NOT IN ('已取消') 这类排除式条件")
+            if table.grain_key:
+                lines.append(f"- 订单数必须用 COUNT(DISTINCT {table.grain_key})")
+            break
+        if lines:
+            parts.append("【口径硬约束（已人工确认，违反即判错）】\n" + "\n".join(lines))
+
     hit_metrics = [m for m in catalog.metrics if m.name in retrieval.metrics]
     if hit_metrics:
         lines = [f"- {m.name}：{m.definition}" for m in hit_metrics]

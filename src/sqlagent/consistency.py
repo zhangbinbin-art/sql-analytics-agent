@@ -128,6 +128,35 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
             "明细表/退款表与订单表关联时，订单级金额必须先在子查询里按 order_id 聚合去重再汇总，"
             "否则一单多行会把金额重复累加。"))
 
+    # ---- 6a. 已确认口径的硬校验（C17/C18）----
+    if getattr(catalog, "confirmed", False) and sales:
+        for tb in tables:
+            if not tb.revenue_column:
+                continue
+            # C17：销售额必须对声明的营收列求和
+            if not re.search(rf"sum\s*\(\s*(?:[a-z_\u4e00-\u9fff]+\s*\.\s*)?"
+                             rf"{re.escape(tb.revenue_column.lower())}\b", lowered):
+                issues.append(CheckIssue(
+                    "C17", f"销售额必须用 SUM({tb.revenue_column})，"
+                           f"当前 SQL 没有对 {tb.revenue_column} 求和。"))
+            # C18：状态过滤必须显式列出计入销售的状态
+            counted = [*tb.status_included, *tb.status_of("单列")]
+            if tb.status_field and counted:
+                field = tb.status_field.lower()
+                if field in lowered:
+                    has_in = re.search(rf"{re.escape(field)}\s+in\s*\(", lowered)
+                    # 只有一个计入状态时，等号写法与 IN 等价
+                    single_eq = (len(counted) == 1 and re.search(
+                        rf"{re.escape(field)}\s*=\s*'{re.escape(counted[0].lower())}'", lowered))
+                    missing = [v for v in counted if v.lower() not in lowered]
+                    if not (has_in or single_eq) or (has_in and missing):
+                        issues.append(CheckIssue(
+                            "C18", f"状态过滤必须写成 {tb.status_field} IN "
+                                   f"({', '.join(repr(v) for v in counted)})；"
+                                   f"禁止只写 NOT IN / <> 这类排除式条件"
+                                   + (f"（缺少 {missing}）" if missing else "") + "。"))
+            break
+
     # ---- 6. 退款率按金额口径时，分子必须是退款金额 ----
     if "退款率" in question and "金额" in question and "refund_amount" not in lowered:
         issues.append(CheckIssue("C8", "按金额口径的退款率，分子必须是 sum(refund_amount)，不能用笔数。"))

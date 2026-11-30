@@ -433,7 +433,8 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
 
     # 草稿能识别出关键字段
     draft = build_draft(P("data/imports/hotel_2026.db"), "预订明细")
-    check("草稿识别营收列", draft["revenue_column"] == "房费", draft["revenue_column"])
+    check("草稿按净额优先选营收列", draft["revenue_column"] == "实付金额"
+          and draft["revenue_basis"] == "net", draft["revenue_column"])
     check("草稿识别状态枚举", "已入住" in draft["status_values"]["计入销售"], str(draft["status_values"]))
     check("草稿识别归期", draft["time_field"] == "入住日期", draft["time_field"])
     check("草稿识别粒度与去重键", draft["granularity"] == "order" and draft["grain_key"] == "预订编号")
@@ -573,9 +574,9 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
         fee_db.unlink()
     conn = sqlite3.connect(fee_db)
     conn.execute("CREATE TABLE t (订单号 TEXT, 商品金额 REAL, 运费 REAL, 折扣金额 REAL, "
-                 "实付金额 REAL, 状态 TEXT, 下单日期 TEXT)")
-    conn.execute("INSERT INTO t VALUES ('A', 200, 10, 20, 190, '已完成', '2026-01-01')")
-    conn.execute("INSERT INTO t VALUES ('B', 300, 0, 30, 270, '已完成', '2026-01-02')")
+                 "状态 TEXT, 下单日期 TEXT)")
+    conn.execute("INSERT INTO t VALUES ('A', 200, 10, 20, '已完成', '2026-01-01')")
+    conn.execute("INSERT INTO t VALUES ('B', 300, 0, 30, '已完成', '2026-01-02')")
     conn.commit()
     conn.close()
     fee_draft = build_draft(fee_db, "t")
@@ -763,6 +764,87 @@ def test_structural_clarify(cfg, catalog, index) -> None:
     check("可选提示不阻断", isinstance(hints, list))
 
 
+def test_basis_injection(cfg, catalog, index) -> None:
+    """口径注入：营收优先净额、状态白名单、确认后硬校验 C17/C18。"""
+    print("\n20. 口径注入")
+    import json
+    import sqlite3
+    from pathlib import Path as P
+
+    from sqlagent.consistency import check as check_consistency
+    from sqlagent.importer import apply_draft, build_draft, rules_from_fields
+
+    tmp = P("data") / ".tmp_inject_test"
+    tmp.mkdir(parents=True, exist_ok=True)
+    db = tmp / "t.db"
+    if db.exists():
+        db.unlink()
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE t (订单号 TEXT, 日期 TEXT, 商品金额 REAL, 运费 REAL, "
+                 "实付金额 REAL, 状态 TEXT)")
+    for row in [("A", "2026-10-01", 100, 0, 90, "已发货"),
+                ("B", "2026-10-02", 200, 0, 180, "已退款"),
+                ("C", "2026-10-03", 300, 0, 270, "已取消")]:
+        conn.execute("INSERT INTO t VALUES (?,?,?,?,?,?)", row)
+    conn.commit()
+    conn.close()
+
+    draft = build_draft(db, "t")
+    check("营收默认取实付（净额优先）", draft["revenue_column"] == "实付金额", draft["revenue_column"])
+    check("商品金额进入排除候选", "商品金额" in draft["excluded_revenue_columns"])
+    check("已发货计入销售", "已发货" in draft["status_values"]["计入销售"])
+    check("已退款归入单列", "已退款" in draft["status_values"]["单列"])
+    check("已取消归入排除", "已取消" in draft["status_values"]["排除"])
+
+    rules, checks, _ = rules_from_fields("t", {
+        "revenue_column": "实付金额", "excluded_revenue_columns": ["商品金额"],
+        "status_column": "状态",
+        "status_values": {"计入销售": ["已发货"], "排除": ["已取消"], "单列": ["已退款"]},
+        "time_field": "日期", "granularity": "order", "grain_key": "订单号"})
+    joined = "\n".join(rules)
+    check("规则要求显式 IN 状态", "IN (\'已发货\', \'已退款\')" in joined or "IN ('已发货', '已退款')" in joined, joined[:200])
+    check("检查项要求状态 IN", checks.get("status_filter", "").startswith("状态 IN"),
+          checks.get("status_filter"))
+
+    # 矛盾校验
+    meta_path = tmp / "m.json"
+    meta_path.write_text(json.dumps({"tables": {"t": {"name": "t"}}, "rules": []},
+                                    ensure_ascii=False), encoding="utf-8")
+    try:
+        apply_draft(meta_path, {"table": "t", "revenue_column": "实付金额",
+                                "excluded_revenue_columns": ["实付金额"]})
+        check("营收列同时被排除时报错", False)
+    except ValueError:
+        check("营收列同时被排除时报错", True)
+
+    # 确认后的硬校验
+    catalog2 = __import__("sqlagent.schema", fromlist=["load_catalog"]).load_catalog(meta_path) \
+        if False else None
+    apply_draft(meta_path, {"table": "t", "revenue_column": "实付金额",
+                            "excluded_revenue_columns": ["商品金额"],
+                            "status_column": "状态",
+                            "status_values": {"计入销售": ["已发货"], "排除": ["已取消"],
+                                              "单列": ["已退款"]},
+                            "time_field": "日期", "granularity": "order",
+                            "grain_key": "订单号"})
+    from sqlagent.schema import load_catalog as _load
+    cat = _load(meta_path)
+    bad_revenue = "SELECT SUM(商品金额) FROM t WHERE 状态 IN ('已发货','已退款')"
+    bad_status = "SELECT SUM(实付金额) FROM t WHERE 状态 <> '已取消'"
+    good = "SELECT SUM(实付金额) FROM t WHERE 状态 IN ('已发货','已退款')"
+    check("用错营收列被 C17 拦", any(i.code in ("C17", "C3") for i in
+                                check_consistency(bad_revenue, "总销售额是多少？", cat)))
+    check("排除式状态被 C18 拦", any(i.code == "C18" for i in
+                              check_consistency(bad_status, "总销售额是多少？", cat)))
+    check("正确口径放行", check_consistency(good, "总销售额是多少？", cat) == [])
+
+    for leftover in tmp.glob("*"):
+        try:
+            leftover.unlink()
+        except OSError:
+            pass
+
+
 def main() -> int:
     cfg = load_config(mock=True)
     if not cfg.db_path.exists():
@@ -794,6 +876,7 @@ def main() -> int:
     test_field_dictionary(cfg, catalog, index)
     test_session(cfg, catalog, index)
     test_structural_clarify(cfg, catalog, index)
+    test_basis_injection(cfg, catalog, index)
 
     print(f"\n通过 {PASSED} 项，失败 {len(FAILED)} 项")
     if FAILED:

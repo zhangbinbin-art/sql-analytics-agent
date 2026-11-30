@@ -78,6 +78,7 @@ class Catalog:
     checks: dict = field(default_factory=dict)
     data_start: str = ""
     data_end: str = ""
+    confirmed: bool = False
 
     def ddl(self, names: list[str] | tuple[str, ...]) -> str:
         """把指定表渲染成带中文注释的伪 DDL。"""
@@ -171,4 +172,5 @@ def load_catalog(path: Path) -> Catalog:
         checks=raw.get("checks", {}),
         data_start=raw.get("data_start", ""),
         data_end=raw.get("data_end", ""),
+        confirmed=bool(raw.get("confirmed", False)),
     )

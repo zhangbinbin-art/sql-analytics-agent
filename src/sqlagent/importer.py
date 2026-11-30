@@ -553,21 +553,34 @@ def build_draft(db_path: Path, table: str) -> dict:
                       if not any(w in a["name"] for w in ("实付", "paid"))), "")
         paid = next((c for c in names if any(w in c.lower() for w in ("实付", "pay_amount", "paid_amount"))), "")
         has_discount = any(any(w in c.lower() for w in DISCOUNT_WORDS) for c in names)
-        if has_fee and gross:
-            revenue = gross
-        elif paid and has_discount and not has_fee:
+        excluded_pool = [c for c in names
+                         if any(w in c.lower() for w in MONEY_EXCLUDE) and c in numeric]
+
+        # 按业务语义优先级选营收列（不看总额大小）：
+        #   1) 实付/支付/净额 → 首选
+        #   2) 房费/商品金额等毛额 → 只有在没有净额列时才用
+        #   3) 全表只有一个数值列 → 兜底
+        revenue_basis = ""
+        if paid:
             revenue = paid
+            revenue_basis = "net"
+            if gross and gross != paid:
+                excluded_pool = sorted(set(excluded_pool + [gross]))
+        elif has_fee and gross:
+            revenue = gross
+            revenue_basis = "gross"
         elif gross:
             revenue = gross
-        elif len(numeric) == 1:
+            revenue_basis = "gross"
+        excluded_pool = [c for c in excluded_pool if c != revenue]
+
+        if len(numeric) == 1 and not revenue:
             # 兜底：整张表只有一个数值列，那它就是度量（列名毫无语义时的最后手段）
             revenue = numeric[0]
             amounts = [{"name": numeric[0], "total": round(float(total(numeric[0])), 2)}]
             fallback_reason = "single_numeric"
+            revenue_basis = "fallback"
 
-        excluded_pool = [c for c in names
-                         if any(w in c.lower() for w in MONEY_EXCLUDE) and c in numeric
-                         and c != revenue]
 
         quantities = [c for c in numeric if any(w in c.lower() for w in QUANTITY_HINTS)]
 
@@ -614,6 +627,7 @@ def build_draft(db_path: Path, table: str) -> dict:
             "dimension_columns": dimensions[:8],
             "numeric_columns": numeric,
             "revenue_alternatives": _revenue_alternatives(names, numeric, total),
+            "revenue_basis": revenue_basis,
             "ambiguous_revenue": bool(paid and gross and paid != gross),
             "manual_mode": not amounts,
             "fallback": fallback_reason,
@@ -627,16 +641,22 @@ def build_draft(db_path: Path, table: str) -> dict:
 
 
 # 计入销售的终态白名单：只有明确"已完成动作"的状态才算收入
-REVENUE_STATUS_WHITELIST = ("已完成", "已入住", "已支付", "已成交", "已核销", "已履约")
+REVENUE_STATUS_WHITELIST = ("已支付", "已发货", "已签收", "已入住", "已完成",
+                            "已成交", "已核销", "已履约")
+# 退款单：金额仍计入销售额，但要单独统计退款率
+REVENUE_STATUS_SEPARATE = ("已退款",)
 # 默认排除：待* 开头，以及这些明确的负向/未完成状态
-REVENUE_STATUS_EXCLUDE = ("已取消", "已退款", "未到店", "缺货", "作废", "关闭")
+REVENUE_STATUS_EXCLUDE = ("已取消", "已关闭", "关闭", "作废", "未到店", "缺货")
 
 
 def _classify_status(value: str) -> str:
-    """把状态值分成「计入销售」或「排除」；未匹配白名单的一律保守归入排除。
+    """状态默认分类：计入销售 / 排除 / 单列（单列默认只有「已退款」）。
 
-    单列分组不自动分配，由用户在前端卡片里手动拖拽。
+    注意：「已X」不等于成交——只有白名单里的终态才算计入销售；
+    已退款归入单列（金额计入销售额，但退款率单独统计）。
     """
+    if any(word in value for word in REVENUE_STATUS_SEPARATE):
+        return "单列"
     if any(word in value for word in REVENUE_STATUS_WHITELIST):
         return "计入销售"
     if value.startswith("待") or any(word in value for word in REVENUE_STATUS_EXCLUDE):
@@ -689,15 +709,21 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
         rules.append(f"销售额 / 营收 = SUM({revenue})。")
         for col in excluded:
             rules.append(f"{col} 不计入销售额（不在营收口径内）。")
-    if status_col and (included or excluded_status):
+    counted = included + separate          # 单列（如已退款）金额仍计入销售额，只是单独统计
+    if status_col:
         parts = []
-        if included:
-            parts.append(f"计入销售：{'、'.join(included)}")
+        if counted:
+            parts.append(f"计入销售：{'、'.join(counted)}")
         if excluded_status:
             parts.append(f"排除：{'、'.join(excluded_status)}")
         if separate:
-            parts.append(f"单列统计：{'、'.join(separate)}")
+            parts.append(f"单独统计退款率：{'、'.join(separate)}")
         rules.append(f"状态列是 {status_col}；" + "；".join(parts) + "。")
+        if counted:
+            values = ", ".join(f"'{v}'" for v in counted)   # SQL 里必须是英文逗号
+            rules.append(
+                f"销售额必须写成 WHERE {status_col} IN ({values})；"
+                f"禁止只写 NOT IN ('已取消') 这类排除式条件。")
     if grain_key:
         rules.append(f"订单数 = COUNT(DISTINCT {grain_key})。")
         if revenue:
@@ -715,16 +741,18 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
         checks["forbidden_sales_columns"] = excluded
     if status_col:
         checks["status_column"] = status_col
-        if included:
-            checks["status_filter"] = f"{status_col} IN ({', '.join(repr(v) for v in included)})"
+        checks["status_included"] = counted
+        checks["status_excluded"] = excluded_status
+        if counted:
+            checks["status_filter"] = f"{status_col} IN ({', '.join(repr(v) for v in counted)})"
         elif excluded_status:
             checks["status_filter"] = f"{status_col} NOT IN ({', '.join(repr(v) for v in excluded_status)})"
 
     metrics = []
     if revenue:
         cond = ""
-        if status_col and included:
-            cond = f" where {status_col} in ({', '.join(repr(v) for v in included)})"
+        if status_col and counted:
+            cond = f" where {status_col} in ({', '.join(repr(v) for v in counted)})"
         metrics.append({"name": "销售额", "aliases": ["销售额", "GMV", "营收", "收入", "成交额"],
                         "definition": f"sum({revenue}){cond}", "ambiguous": False, "tables": [table]})
     if revenue and grain_key:
@@ -737,6 +765,10 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
 def apply_draft(metadata_path: Path, fields: dict) -> dict:
     """把用户确认的口径写回 metadata.json，并重建规则/自检/指标。"""
     metadata_path = Path(metadata_path)
+    revenue = fields.get("revenue_column") or ""
+    excluded = [c for c in (fields.get("excluded_revenue_columns") or []) if c]
+    if revenue and revenue in excluded:
+        raise ValueError(f"营收列「{revenue}」不能同时出现在「不计入营收」列表里")
     meta = json.loads(metadata_path.read_text(encoding="utf-8"))
     table = fields["table"]
     target = meta["tables"][table]
