@@ -37,7 +37,8 @@ def _is_sales_question(question: str) -> bool:
     return any(word in q for word in SALES_KEYWORDS)
 
 
-def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
+def check(sql: str, question: str, catalog: Catalog,
+          known_values: dict | None = None) -> list[CheckIssue]:
     config = getattr(catalog, "checks", {}) or {}
     sales_column = config.get("sales_amount_column")
     forbidden = tuple(config.get("forbidden_sales_columns") or ())
@@ -134,6 +135,11 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
         for tb in tables:
             if not tb.revenue_column:
                 continue
+            # 问题明确指定税基（含税/不含税）且表里有对应列时，不强制用默认营收列
+            tax_hint = ("不含税" if "不含税" in question else
+                        ("含税" if "含税" in question else ""))
+            if tax_hint and any(tax_hint in c.name for c in tb.columns):
+                continue
             # C17：销售额必须对声明的营收列求和
             if not re.search(rf"sum\s*\(\s*(?:[a-z_\u4e00-\u9fff]+\s*\.\s*)?"
                              rf"{re.escape(tb.revenue_column.lower())}\b", lowered):
@@ -178,6 +184,26 @@ def check(sql: str, question: str, catalog: Catalog) -> list[CheckIssue]:
                     "C20", f"退款率的分母应包含全部有效订单（{'、'.join(sorted(counted)) or '全部'}），"
                            f"不能只统计「{eq_values[0]}」。"))
             break
+
+    # ---- 6g. 值必须真实存在：SQL 里的状态/维度字面量要在数据里（C21）----
+    if known_values:
+        for tb in tables:
+            for col in tb.columns:
+                allowed = known_values.get((tb.name, col.name))
+                if not allowed or len(allowed) > 60:
+                    continue
+                name = re.escape(col.name)
+                for pattern in (rf"{name}\s*(?:not\s+)?(?:in|IN)\s*\(([^)]*)\)",
+                                rf"{name}\s*(?:=|<>|!=)\s*'([^']*)'"):
+                    for match in re.finditer(pattern, sql):
+                        literals = re.findall(r"'([^']*)'", match.group(0))
+                        missing = [v for v in literals if v not in allowed]
+                        if missing:
+                            sample = "、".join(list(allowed)[:5])
+                            issues.append(CheckIssue(
+                                "C21", f"值不在数据里：{'、'.join(repr(v) for v in missing)} "
+                                       f"不是 {tb.name}.{col.name} 的取值（已知：{sample}…）。"))
+                            break
 
     # ---- 6e. 退款率：分子分母必须同一时间口径（C19）----
     if "退款率" in question or "退货率" in question:

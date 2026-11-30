@@ -649,6 +649,17 @@ def build_draft(db_path: Path, table: str) -> dict:
         if _extra_excluded:
             excluded_pool = sorted(set(excluded_pool + _extra_excluded))
         excluded_pool = [c for c in excluded_pool if c != revenue]
+        # 兜底：任何情况下营收列都不允许出现在「不计入营收」里
+        excluded_pool = [c for c in excluded_pool if c != revenue]
+
+        # 含税/不含税并存：保留两个候选，默认选不含税（B2B 营收惯例），毛额进排除
+        tax_pairs = [c for c in names if "不含税" in c and "金额" in c]
+        tax_incl = [c for c in names if "含税" in c and "金额" in c and "不含税" not in c]
+        if revenue_basis == "gross" and tax_pairs and revenue in tax_incl:
+            revenue_basis = "net"
+            excluded_pool = sorted(set(excluded_pool + [revenue]))
+            revenue = tax_pairs[0]
+            excluded_pool = [c for c in excluded_pool if c != revenue]
 
         if revenue_basis == "fallback" and revenue:
             amounts = [{"name": revenue, "total": round(float(total(revenue)), 2)}]
@@ -689,6 +700,9 @@ def build_draft(db_path: Path, table: str) -> dict:
             if distinct and rows > distinct * 1.2:
                 granularity = "item"
 
+        # 最终一致性：营收列绝不能出现在排除列表（无论走哪条推断分支）
+        excluded_pool = [c for c in excluded_pool if c != revenue]
+
         evidence = (net_evidence(conn, table,
                                  [{"name": n, "type": tp} for n, tp in info], revenue)
                     if revenue_basis == "net" and revenue else "")
@@ -708,6 +722,7 @@ def build_draft(db_path: Path, table: str) -> dict:
             "time_field": _guess_time_field(date_cols),
             "dimension_columns": dimensions[:8],
             "numeric_columns": numeric,
+            "columns": names,
             "revenue_alternatives": _revenue_alternatives(names, numeric, total),
             "revenue_basis": revenue_basis,
             "revenue_evidence": evidence,
@@ -730,7 +745,8 @@ REVENUE_STATUS_WHITELIST = ("已支付", "已发货", "已签收", "已入住", 
 # 退款单：金额仍计入销售额，但要单独统计退款率
 REVENUE_STATUS_SEPARATE = ("已退款",)
 # 默认排除：待* 开头，以及这些明确的负向/未完成状态
-REVENUE_STATUS_EXCLUDE = ("已取消", "已关闭", "关闭", "作废", "未到店", "缺货")
+REVENUE_STATUS_EXCLUDE = ("已取消", "已关闭", "关闭", "作废", "未到店", "缺货",
+                          "已退货", "退货")
 
 
 def _classify_status(value: str) -> str:
@@ -745,7 +761,8 @@ def _classify_status(value: str) -> str:
         return "计入销售"
     if value.startswith("待") or any(word in value for word in REVENUE_STATUS_EXCLUDE):
         return "排除"
-    return "排除"
+    # 未识别的状态默认计入销售（宁可多算，也不要静默丢掉有效订单），并在卡片里提示确认
+    return "计入销售"
 
 
 def _revenue_alternatives(names: list[str], numeric: list[str], total) -> list[dict]:
@@ -789,10 +806,18 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
     grain_key = fields.get("grain_key") or ""
     granularity = fields.get("granularity") or "order"
 
+    tax_incl = [revenue] if ("含税" in revenue and "不含税" not in revenue) else []
+    tax_alt = [c for c in excluded if "不含税" in c and "金额" in c]
+
     if revenue:
         rules.append(f"销售额 / 营收 = SUM({revenue})。")
         for col in excluded:
+            if col in tax_alt:
+                continue                      # 税基列不是"不计入"，另给规则
             rules.append(f"{col} 不计入销售额（不在营收口径内）。")
+    if tax_incl and tax_alt:
+        rules.append(f"含税与不含税并存（{tax_incl[0]} / {tax_alt[0]}）：问题说「不含税」"
+                     f"就用 {tax_alt[0]}，说「含税」就用 {tax_incl[0]}，未说明时默认不含税。")
     counted = included + separate          # 单列（如已退款）金额仍计入销售额，只是单独统计
     if status_col:
         parts = []
@@ -823,7 +848,8 @@ def rules_from_fields(table: str, fields: dict) -> tuple[list[str], dict, list[d
     checks = {"order_table": table}
     if revenue:
         checks["sales_amount_column"] = revenue
-        checks["forbidden_sales_columns"] = excluded
+        # 税基列（不含税金额）是另一套口径，不算"禁用列"
+        checks["forbidden_sales_columns"] = [c for c in excluded if c not in tax_alt]
     if status_col:
         checks["status_column"] = status_col
         checks["status_included"] = counted
@@ -888,8 +914,10 @@ def apply_draft(metadata_path: Path, fields: dict) -> dict:
     multi = len(meta.get("tables", {})) > 1
     generated = [f"[{name}] {r}" if multi else r
                  for name, rules_list in by_table.items() for r in rules_list]
+    old_generated = set(meta.get("rules_generated") or [])
     manual = [r for r in meta.get("rules", [])
-              if "（自动推断" not in r and r not in generated and r not in rules]
+              if "（自动推断" not in r and r not in generated
+              and r not in old_generated and r not in rules]
     meta["rules"] = generated + manual
     meta["rules_generated"] = generated
 

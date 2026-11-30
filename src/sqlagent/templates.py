@@ -86,13 +86,44 @@ def delete_template(name: str) -> bool:
 
 
 def apply_to_draft(draft: dict, name: str) -> dict:
-    """把模板字段覆盖到草稿上（不动表名、行数等结构信息）。"""
+    """把模板字段填进草稿，只接受表里真实存在的列名。
+
+    跨库套模板时，模板里的英文列名（status / order_amount）在这张表里不存在，
+    必须整条丢弃，否则会把口径写坏（会把 status IN ('paid',...) 塞进中文表）。
+    """
     template = list_templates().get(name)
     if not template:
         return draft
+
+    columns = set(draft.get("columns") or [])
     merged = dict(draft)
-    for key in FIELDS:
-        if template.get(key) is not None:
-            merged[key] = template[key]
+    dropped: list[str] = []
+
+    def take(field: str, key: str = "") -> None:
+        value = template.get(field)
+        if value in (None, "", []):
+            return
+        target = key or field
+        if columns and target in ("revenue_column", "status_column", "time_field", "grain_key"):
+            if value not in columns:
+                dropped.append(f"{target}={value}")
+                return
+        if columns and target == "excluded_revenue_columns":
+            value = [c for c in value if c in columns]
+            if not value:
+                return
+        merged[target] = value
+
+    take("revenue_column")
+    take("excluded_revenue_columns")
+    take("status_column")
+    # 状态列没套上（模板列名在表里不存在）时，状态枚举也不能套，否则会把英文状态写进去
+    if "status_column" not in dropped and merged.get("status_column"):
+        take("status_values")
+    take("time_field")
+    take("granularity")
+    take("grain_key")
     merged["template"] = name
+    if dropped:
+        merged["template_dropped"] = dropped
     return merged

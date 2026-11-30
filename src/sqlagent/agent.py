@@ -73,6 +73,22 @@ class SqlAgent:
         self.llm = llm or make_llm(cfg)
         self.cache = cache
         self.system_prompt = system_prompt or load_system_prompt()
+        self.known_values = self._build_known_values()
+
+    def _build_known_values(self) -> dict:
+        """把值索引整理成 {(表,列): 取值集合}，供 C21 校验字面量是否真实存在。"""
+        from .cleaner import normalize_date
+        out: dict = {}
+        for table, columns in (self.value_index or {}).items():
+            for col, values in (columns or {}).items():
+                sample = [str(v) for v in list(values)[:20]]
+                if not sample:
+                    continue
+                date_like = sum(1 for v in sample if normalize_date(v) is not None)
+                if date_like / len(sample) > 0.5:
+                    continue
+                out[(table, col)] = {str(v) for v in values}
+        return out
 
     # ------------------------------------------------------------------
     def ask(self, question: str, history: list[dict] | None = None,
@@ -309,7 +325,8 @@ class SqlAgent:
                     continue
 
                 # ---- 口径自检：能跑不等于口径对 ----
-                problems = check_consistency(sql, question, self.catalog)
+                problems = check_consistency(sql, question, self.catalog,
+                                          known_values=self.known_values)
                 if problems:
                     answer.consistency = [str(p) for p in problems]
                     if tracer:

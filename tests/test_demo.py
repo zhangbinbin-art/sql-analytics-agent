@@ -589,6 +589,42 @@ def test_metadata_confirm(cfg, catalog, index) -> None:
     wconn.close()
     check("宽表恒等式限时完成", elapsed < 1.0, f"{elapsed:.3f}s")
 
+
+    # 模板只套用真实存在的列（跨库套模板不能写坏口径）
+    from sqlagent.templates import apply_to_draft
+    fake = {"table": "t", "rows": 3, "columns": ["单据编号", "开票日期", "含税金额(元)", "订单状态"],
+            "revenue_column": "含税金额(元)", "status_column": "订单状态", "excluded_revenue_columns": [],
+            "status_values": {"计入销售": ["已开票"], "排除": [], "单列": []},
+            "time_field": "开票日期", "granularity": "item", "grain_key": "单据编号"}
+    templated = apply_to_draft(fake, "跨境电商订单（标准）")
+    check("模板不覆盖不存在的列", templated["revenue_column"] == "含税金额(元)",
+          templated["revenue_column"])
+    check("模板不写入英文状态列", templated["status_column"] == "订单状态", templated.get("status_column"))
+    check("模板记录被丢弃的字段", any("order_amount" in x for x in templated.get("template_dropped", [])),
+          str(templated.get("template_dropped")))
+
+    # 未识别状态默认计入销售（不能静默丢掉有效订单）
+    from sqlagent.importer import _classify_status
+    check("已收款默认计入", _classify_status("已收款") == "计入销售", _classify_status("已收款"))
+    check("已开票默认计入", _classify_status("已开票") == "计入销售", _classify_status("已开票"))
+    check("已作废排除", _classify_status("已作废") == "排除")
+    check("已退货排除（收入冲回）", _classify_status("已退货") == "排除", _classify_status("已退货"))
+    check("已退款仍单列", _classify_status("已退款") == "单列")
+
+    # C21：SQL 里的值必须真实存在（用 B2B 表：状态是中文）
+    from sqlagent.consistency import check as _check21
+    from sqlagent.schema import load_catalog as _load_cat
+    b2b_meta = P("data/imports/启明办公_2026上半年_B2B销售明细_可上传-metadata.json")
+    if b2b_meta.exists():
+        b2b = _load_cat(b2b_meta)
+        known = {("销售明细", "订单状态"): {"已开票", "已收款", "已退货", "已作废"}}
+        bad_sql = "SELECT SUM(\"含税金额(元)\") FROM 销售明细 WHERE 订单状态 IN ('paid','shipped')"
+        codes21 = [i.code for i in _check21(bad_sql, "销售额是多少？", b2b, known_values=known)]
+        check("不存在的状态值被拦（C21）", "C21" in codes21, str(codes21))
+        good_sql = "SELECT SUM(\"含税金额(元)\") FROM 销售明细 WHERE 订单状态 IN ('已开票','已收款')"
+        check("真实状态值放行", "C21" not in [i.code for i in
+                                     _check21(good_sql, "销售额是多少？", b2b, known_values=known)])
+
     for leftover in tmp_dir.glob("*"):
         try:
             leftover.unlink()
