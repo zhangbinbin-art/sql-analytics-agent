@@ -28,3 +28,4 @@ data/templates.json
 data/sessions.json
 data/field_dictionary.json
 data/preferences.json
+data/llm_settings.json
