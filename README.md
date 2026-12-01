@@ -1,8 +1,12 @@
 # Text-to-SQL 数据分析 Agent
 
+[![CI](https://github.com/zhangbinbin-art/sql-analytics-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/zhangbinbin-art/sql-analytics-agent/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.12-3776ab)](https://www.python.org/)
+[![Deps](https://img.shields.io/badge/dependencies-0-success)]()
+
 用中文问业务问题，自动完成 **检索相关表 → 生成 SQL → 校验 → 只读执行 → 口径自检 → 给出结论**。
 
-零第三方依赖（纯标准库），8 套数据源（自建基准 + 用户上传），前后端完整，239 项测试 + 量化评估。
+零第三方依赖（纯标准库），8 套数据源（自建基准 + 用户上传），前后端完整，253 项测试 + 量化评估。
 
 ```
 问题：2026 年第三季度各渠道的 GMV 是多少？

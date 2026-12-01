@@ -376,6 +376,28 @@ def main() -> int:
     finally:
         conn.close()
 
+    # 保留既有 metadata 里手工维护的口径声明：生成器只负责结构（表/列/注释），
+    # 不负责业务口径。否则每次重跑都会把 time_field / checks / rules 冲掉。
+    preserved_top = ("rules", "checks", "metrics", "few_shots", "confirmed")
+    preserved_table = ("granularity", "grain_key", "status_field", "status_values",
+                       "time_field", "revenue_column", "excluded_revenue_columns")
+    previous: dict = {}
+    if OUT_PATH.exists():
+        try:
+            previous = json.loads(OUT_PATH.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            previous = {}
+    for key in preserved_top:
+        if key in previous:
+            if key == "tables":
+                continue
+            pass
+    prev_tables = previous.get("tables") or {}
+    for name, table in out_tables.items():
+        for key in preserved_table:
+            if key in (prev_tables.get(name) or {}):
+                table[key] = prev_tables[name][key]
+
     payload = {
         "database": DB_NAME,
         "data_start": "2025-01-01",
@@ -386,6 +408,10 @@ def main() -> int:
         "metrics": METRICS,
         "few_shots": FEW_SHOTS,
     }
+    for key in preserved_top:
+        if key in previous:
+            payload[key] = previous[key]
+
     OUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"[ok] 写出 {OUT_PATH}（{len(out_tables)} 张表，"
           f"{sum(len(t['columns']) for t in out_tables.values())} 个字段，{len(METRICS)} 个指标）")
