@@ -48,4 +48,12 @@ data/reports/
 eval/reports/*.json
 !eval/reports/.gitkeep
 .keys/ 
-.ssh/ 
+.ssh/
+
+# ===== 运行产物 / 临时导出 =====
+data/.tmp_*
+data/qa_cases.json
+dist/
+_export.txt
+_verify.txt
+_*.txt
