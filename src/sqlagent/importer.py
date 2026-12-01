@@ -799,9 +799,20 @@ def build_draft(db_path: Path, table: str) -> dict:
             conflict = ("检测到多个金额口径（" + " / ".join(a["name"] for a in strong[:3])
                         + "），已在结果中并列展示，可在卡片或结果页切换")
 
+        def _known_status(value: str) -> bool:
+            """已知状态：正向白名单、负向词、退款类都算，只有真正陌生的才提示。"""
+            if any(w in value for w in REVENUE_STATUS_WHITELIST):
+                return True
+            if any(w in value for w in REVENUE_STATUS_EXCLUDE):
+                return True
+            if any(w in value for w in REVENUE_STATUS_SEPARATE):
+                return True
+            if value.startswith(("待", "未")):
+                return True
+            return False
+
         unknown_status = [v for v in status_map["计入销售"] + status_map["排除"]
-                          if v not in ("已完成", "已支付", "已发货", "已签收", "已入住",
-                                       "已成交", "已核销", "已履约", "已开票", "已收款")]
+                          if not _known_status(v)]
         if unknown_status:
             status_note = f"未识别的状态：{'、'.join(unknown_status[:5])}，已默认计入销售，请确认"
         else:
