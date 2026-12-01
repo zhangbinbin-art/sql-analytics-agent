@@ -29,3 +29,21 @@ data/sessions.json
 data/field_dictionary.json
 data/preferences.json
 data/llm_settings.json
+
+# ===== 敏感信息（绝不入库）=====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+credentials.json
+
+# ===== 本地数据与运行产物 =====
+data/*.db
+data/*.sqlite
+data/*.db-journal
+data/reports/
+eval/reports/*.json
+!eval/reports/.gitkeep
