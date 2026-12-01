@@ -40,6 +40,15 @@ def check(name: str, condition: bool, detail: str = "") -> None:
         print(f"  [FAIL] {name} {detail}")
 
 
+def need_files(*paths) -> bool:
+    """依赖本地导入数据的用例：文件不在（如 CI 环境）就跳过。"""
+    missing = [str(p) for p in paths if not Path(p).exists()]
+    if missing:
+        print(f"  [skip] 缺少本地文件：{missing[0]}" + (f" 等 {len(missing)} 个" if len(missing) > 1 else ""))
+        return False
+    return True
+
+
 def test_validate(conn) -> None:
     print("\n1. SQL 校验")
     dangerous = [
@@ -426,6 +435,8 @@ def test_basis(cfg, catalog, index) -> None:
 def test_metadata_confirm(cfg, catalog, index) -> None:
     """口径确认：草稿生成 → 用户确认 → 写回 metadata → 影响后续提问。"""
     print("\n13. 口径确认流程")
+    if not need_files("data/imports/hotel_2026.db", "data/imports/ecom_q2.db"):
+        return
     import json
     import tempfile
     from pathlib import Path as P
@@ -1092,6 +1103,8 @@ def test_semantics(cfg, catalog, index) -> None:
 
 def test_preferences(cfg, catalog, index) -> None:
     """口径偏好：覆盖营收列/状态，不动 metadata 文件。"""
+    if not need_files("data/imports/电商销售_2026Q4_脏数据版-metadata.json"):
+        return
     print("\n22. 口径偏好")
     from sqlagent.preferences import apply_to_catalog, clear, get, set_preference
     from sqlagent.schema import load_catalog
@@ -1157,6 +1170,8 @@ def test_multi_sheet(cfg, catalog, index) -> None:
 
 def test_session_filters(cfg, catalog, index) -> None:
     """会话筛选：继承、覆盖、清除。"""
+    if not need_files("data/imports/母婴连锁_2026上半年_销售明细_可上传.db"):
+        return
     print("\n24. 会话筛选继承")
     from sqlagent.config import load_config
     from sqlagent.execute import connect_ro
