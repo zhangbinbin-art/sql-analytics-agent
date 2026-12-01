@@ -47,3 +47,5 @@ data/*.db-journal
 data/reports/
 eval/reports/*.json
 !eval/reports/.gitkeep
+.keys/ 
+.ssh/ 
