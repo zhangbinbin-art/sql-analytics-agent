@@ -7,7 +7,7 @@
 ## 一、简历条目（按目标格式，可直接粘贴）
 
 **Text-to-SQL 数据分析 Agent** ｜ 中文问数链路：可解释、可拦截、可复现
-项目链接：本地仓库（暂无公开远程）
+项目链接：https://github.com/zhangbinbin-art/sql-analytics-agent
 技术栈：Python 3.12（纯标准库）+ SQLite + OpenAI 兼容 LLM（DeepSeek / 硅基流动 / Ollama）+ 原生 HTML/CSS/JS + SSE
 
 - 从零设计并实现「Schema 检索 → SQL 生成 → EXPLAIN 静态校验 → 口径自检 → 只读执行 → 结论与口径回显」全链路，31 个模块 / 约 6,100 行，**零第三方依赖**，clone 即跑；配套 **253 项自动化测试**（含真起 HTTP 服务的接口集成用例）。
