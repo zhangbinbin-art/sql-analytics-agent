@@ -57,3 +57,4 @@ dist/
 _export.txt
 _verify.txt
 _*.txt
+.edge-tmp/ 
